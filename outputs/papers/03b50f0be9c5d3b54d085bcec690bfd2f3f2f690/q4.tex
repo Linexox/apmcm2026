@@ -1,0 +1,248 @@
+\chapter{Problem 4：海上通信效能综合评估与保护情景分析}\label{chap:q4}
+
+\section{Sub-problem Restatement \& Solution Idea}
+
+海上叫声传播得远，不必然意味着它在相同距离上仍能引发可记录的响应。本问将第~\ref{chap:q2}~章的传播保真度与第~\ref{chap:q3}~章的回放行为结果放在同一评价框架中，回答三个相连的问题：在给定群体和情境下，三类自然叫声最远能在何处同时通过声学保真度和综合效能门槛；在该边界上，单次刺激的响应规模如何表示；若改变识别要求、声学保真度、群体可响应比例或指数权重，半径与排序是否仍然成立。
+
+我们将「声学上仍保留足够结构」「回放后出现可记录行为」「情境相对有利」分别用保真度、总体行为代理和情境因子表示。先将三者组合为无量纲指数，再对保真度单设一道硬门槛，以免较强的行为预测抵消声学结构丢失。所得距离是带有明确假设的情境边界，不是企鹅听阈、每只企鹅的识别概率或保护区的法定半径。
+
+\section{Methodology \& Mathematical Formulation}
+
+\subsection{传播项、行为项与情境项}
+
+设 $c\in\{\mathrm{flat},\mathrm{mod},\mathrm{tv}\}$ 为叫声类别，$d$ 为声源至接收位置的距离（单位 m）。统一搜索域为 $D=[4,256]\,\mathrm{m}$，基准距离为 $d_0=4\,\mathrm{m}$。令 $\operatorname{clip}(x,0,1)=\min\{1,\max\{0,x\}\}$，则无量纲保真度为
+\begin{equation}
+ F_c(d;\delta)=\operatorname{clip}\!\left((1-\delta)\big[a_c-b_c\ln(d/d_0)\big],0,1\right),
+ \label{eq:q4-fidelity}
+\end{equation}
+其中 $a_c$ 是无额外衰减时的基准保真度，$b_c>0$ 是每单位对数距离的保真度下降量，两者均无量纲；$\delta\in[0,1]$ 是对各距离统一施加的比例衰减，不是实测噪声分贝、频带暴露或水下声压的换算。三类叫声都沿用 Q2 按 AICc 选出的对数线性曲线。Q2 先用 CRITIC 权重 $0.2752,0.2636,0.4612$ 合并声谱图、幅度谱和幅度包络的相关性指标，才得到本章的 $F$；这些权重不再作用于行为或情境。数值见 Q2 交付单及 \source{q2}{weights.csv}；传播参数和行为参数的实际输入见 \Tab{tab:q4-inputs}。
+
+\begin{table}[htbp]
+ \centering
+ \caption{Fidelity and logit-response parameters used in the integrated model.}
+ \label{tab:q4-inputs}
+ \begin{tabular}{lrrrr}
+  \toprule
+  Call type & $a_c$ at 4 m & $b_c$ & $\alpha_c$ & $\beta_c$ ($\mathrm{m}^{-1}$) \\
+  \midrule
+  flat & 0.896263 & 0.151394 & 0.809914 & $-0.002904$ \\
+  mod  & 0.899923 & 0.117659 & 0.951043 & $-0.002904$ \\
+  tv   & 0.812964 & 0.087712 & 0.967270 & $-0.002904$ \\
+  \bottomrule
+ \end{tabular}
+\end{table}
+\noindent 参数来源：\source{q4}{model\_inputs.csv}。
+
+令 $g$ 为群体规模（正整数，单位为只；Q3 观测范围为 $1$--$40$ 只），$g_0=8$ 只为典型条件及行为模型锚定群体规模，$\sigma_g=9.6$ 只为 Q3 交付的规模标准差。$s\in\mathcal S=\{\mathrm{after},\mathrm{commuting},\mathrm{searching}\}$ 是回放情境。$\sigma(x)=(1+\exp(-x))^{-1}$ 为逆 logit。Q4 用下式得到无量纲总体行为代理 $B_c\in[0,1]$：
+\begin{equation}
+ \begin{aligned}
+  p_c(g,d,s)&=\sigma\!\left(\alpha_c+\beta_c d+\beta_g\frac{g-g_0}{\sigma_g}+\eta_s\right),\\
+  B_c(g,d,s;r)&=\operatorname{clip}\!\left(r\,p_c(g,d,s),0,1\right).
+ \end{aligned}
+ \label{eq:q4-behavior}
+\end{equation}
+$\alpha_c$ 为以米为单位代入时的拟合截距（不是在 $0\,\mathrm{m}$ 测得的响应），$\beta_c$ 为每米的 logit 变化量，$\beta_g=-0.535234$ 为每增加一个规模标准差的 logit 变化，$\eta_s$ 为相对基准情境 after 的 logit 修正；后三者乘上相应自变量后均给出无量纲 logit 贡献。$r\in[0,1]$ 是外部指定的可响应比例乘子，不是 Q3 的拟合参数或一次试验中新观测到的比例。将 $r$ 乘到原预测上不改变 logistic 系数。$\beta_g,g_0,\sigma_g$ 的 Q4 用法见 Q4 交付单，Q3 系数见 \source{q3}{logistic\_overall\_coefficients.csv}。
+
+$\alpha_c,\beta_c$ 的构造是以 Q3 在 $g=g_0,s=\mathrm{after}$ 下的总体响应预测为输入，在 logit--距离尺度拟合直线，而非重拟合逐只企鹅的响应。\Tab{tab:q4-anchors} 列出全部锚点；其与 Q3 代表性预测表的总体响应列一致，既不是三种行为概率之和，也不是连续观测。这里的 $p_c$ 对应一次试验是否记录到至少一种行为的总体响应预测，$B_c$ 是再经 $r$ 调整的总体代理；没有出现可记录行为并不等于未感知刺激。
+
+该总体代理直接使用 Q3 单独拟合的 \texttt{ResponseYesNo}，没有把八状态联合模型的无响应概率取补集作为输入。两者以至少一种可观察行为为概念目标，却不是同一预测函数；\Tab{tab:q3-representative} 也显示总体和单行为的独立拟合未必满足同一联合分布的约束。\missing{用八状态联合模型的组合概率直接接入指数时的有效半径与情景结果}。
+
+\begin{table}[htbp]
+ \centering
+ \caption{Q3 trial-level response prediction anchors at the median group size in the after context.}
+ \label{tab:q4-anchors}
+ \begin{tabular}{lrrr}
+  \toprule
+  Call type & 50 m & 100 m & 150 m \\
+  \midrule
+  flat & 0.660 & 0.627 & 0.593 \\
+  mod  & 0.691 & 0.659 & 0.626 \\
+  tv   & 0.695 & 0.663 & 0.630 \\
+  \bottomrule
+ \end{tabular}
+\end{table}
+{\small\raggedright\noindent 来源：\source{q4}{q3_response_anchors.csv}；上游见 \source{q3}{representative_predictions.csv}。\par}
+
+情境因子 $C(s)\in(0,1]$ 使用同一 $\eta_s$，将相对行为赔率按三种情境中的最大值归一化：
+\begin{equation}
+ C(s)=\frac{\exp(\eta_s)}{\max_{s'\in\mathcal S}\exp(\eta_{s'})}.
+ \label{eq:q4-context}
+\end{equation}
+\Tab{tab:q4-context} 中 searching 的 $C=1$ 表示它是归一化参照，不代表其识别率或响应率为 $1$。情境在 $B$ 中调整总体行为预测，在 $C$ 中再作为指数的相对情境支持项，二者使用同一信息是指数设计，不是两份独立证据。典型及各单因素扰动固定 after，不能将情境归一化后的排序解读为对不同情境的验证；双重纳入及其管理含义留待综合章节讨论。
+
+\begin{table}[htbp]
+ \centering
+ \caption{Context coefficients and normalized relative context odds.}
+ \label{tab:q4-context}
+ \begin{tabular}{lrr}
+  \toprule
+  Context & $\eta_s$ & $C(s)$ \\
+  \midrule
+  after     & 0          & 0.613 \\
+  commuting & $-0.172744$ & 0.516 \\
+  searching & 0.489846   & 1.000 \\
+  \bottomrule
+ \end{tabular}
+\end{table}
+\noindent 来源：\source{q4}{context\_factors.csv}。
+
+\subsection{综合指数、双门槛与响应个体数}
+
+设无量纲权重向量 $\mathbf w=(w_F,w_B,w_C)$，各分量严格为正且 $w_F+w_B+w_C=1$。综合效能指数 $I_c\in[0,1]$ 是三项的加权几何平均：
+\begin{equation}
+ I_c(d,g,s;\delta,r,\mathbf w)=F_c(d;\delta)^{w_F}\,B_c(g,d,s;r)^{w_B}\,C(s)^{w_C}.
+ \label{eq:q4-index}
+\end{equation}
+默认式为 $I=F^{0.45}B^{0.40}C^{0.15}$；这是 Q4 对三个生态分量的无量纲权重，和 Q2 的 CRITIC 指标权重是两个层次。几何平均使趋近零的分量难以被其他分量补偿。默认配比优先考虑信号退化，保留较高行为权重，并因情境估计的不确定性给 $C$ 较低权重（Q4 交付单）。这三个权重不是由独立识别结果估计出的最优权重。
+
+设 $\theta_F,I^*\in(0,1]$ 分别为保真度硬门槛与综合指数门槛，二者均无量纲。本章基准取 $\theta_F=I^*=0.5$。以下算子同时规定研究域内的上界和空集状态：
+\begin{align}
+ \mathcal D_{F,c}&=\{d\in D:F_c(d;\delta)\ge\theta_F\},
+ &\mathcal D_{I,c}&=\{d\in D:I_c(d,g,s;\delta,r,\mathbf w)\ge I^*\},
+ \label{eq:q4-gates}\\
+ \rho(A)&=\begin{cases}\sup A,&A\ne\varnothing,\\0\,\mathrm{m},&A=\varnothing,\end{cases}
+ &R_c&=\rho(\mathcal D_{F,c}\cap\mathcal D_{I,c})
+      =\min\{R_{F,c},R_{I,c}\},
+ \label{eq:q4-radius}
+\end{align}
+其中 $R_{F,c}=\rho(\mathcal D_{F,c})$ 是仅施加保真度门槛的半径（F-only），$R_{I,c}=\rho(\mathcal D_{I,c})$ 是仅施加指数门槛的半径（I-only），$R_c$ 是综合半径，单位均为 m。对已交付参数，$F$ 和 $B$ 随距离非增，同一情境的 $C$ 不随距离变化，故两道门槛各自的可行集若非空，均从 $4\,\mathrm{m}$ 开始。若 $4\,\mathrm{m}$ 未同时通过两门槛，所报的零仅表示搜索域内没有合格距离；若到 $256\,\mathrm{m}$ 仍合格，则只报告搜索上限，不宣称在那里恰好跨过门槛。三个距离口径不可混用：$4$--$256\,\mathrm{m}$ 是 Q2 的保真度模型域及本问的搜索域；$5$--$200\,\mathrm{m}$ 是 Q3 的试验距离范围；$50$--$150\,\mathrm{m}$ 则是 Q4 行为曲线的预测锚定区间。因此，锚定区间内的连续值仍是模型插值；低于 $50$ 或高于 $150\,\mathrm{m}$ 的行为值为相对锚点的外推，其中 $4$ 至不足 $5\,\mathrm{m}$ 和超过 $200$ 至 $256\,\mathrm{m}$ 还超出了 Q3 的观测距离范围（Q4 交付单及 \source{q4}{model\_inputs.csv}）。
+
+设 $d_{\mathrm{eval},c}$ 为计算响应规模的距离（单位 m），$\widehat N_c$ 为一次刺激的模型期望响应数（单位为只）：
+\begin{equation}
+ d_{\mathrm{eval},c}=\begin{cases}R_c,&R_c>0,\\d_0,&R_c=0,\end{cases}
+ \qquad \widehat N_c=g B_c(g,d_{\mathrm{eval},c},s;r).
+ \label{eq:q4-count}
+\end{equation}
+从试验层面代理换算到个体数，需要额外假设：把组内个体视为具有同一边际响应均值，以试验总体预测 $p_c$ 近似可响应个体的边际均值，并假定比例 $r$ 之外的个体不响应。此时由期望可加性得到 $gB_c$，不要求个体反应相互独立；但 Q3 没有校准这种从试验到个体的转换。故 $\widehat N_c$ 不是实际计数，既不能用来推出个体层面的概率区间，也不能作二项独立试验的预测。
+
+\section{Experimental Results \& Figure/Table-Anchored Analysis}
+
+\subsection{典型条件：声学硬门槛先于指数门槛}
+
+典型情境取 $g=8$ 只、$s=\mathrm{after}$、$r=1$、$\delta=0$、$\theta_F=I^*=0.5$ 和默认权重；它不是跨海况或跨群体的平均。典型综合半径为 flat $54.8\,\mathrm{m}$、mod $119.7\,\mathrm{m}$、tv $141.8\,\mathrm{m}$。\Fig{fig:q4-index} 的虚线仅标出指数门槛，不能从其交点直接读取综合半径。\Tab{tab:q4-typical} 显示，三类叫声在各自综合半径处的 $F$ 均为 $0.500$，而 $I$ 仍为 $0.575,0.571,0.567$；硬门槛先触及，故综合半径与 F-only 半径一致。仅按指数，flat、mod 分别到 $115.0,237.8\,\mathrm{m}$，tv 则在 $256\,\mathrm{m}$ 被搜索域截断，并无已识别的阈值交点。三类的综合半径本身均为域内解，不能把 tv 的 I-only 截断当成它的综合半径被截断。
+
+\begin{figure}[htbp]
+ \centering
+ \includegraphics[width=.88\linewidth,height=.68\textheight,keepaspectratio]{../../q4/figures/index_profiles.png}
+ \caption{Integrated index by distance under baseline conditions. The dashed line marks the index gate only.}
+ \label{fig:q4-index}
+\end{figure}
+
+\begin{table}[htbp]
+ \centering
+ \small
+ \caption{Baseline joint and single-gate radii, component values at the joint radius, and model-expected responders. An asterisk denotes truncation at the search limit.}
+ \label{tab:q4-typical}
+ \begin{tabular}{lrrrrrrr}
+  \toprule
+  Call type & $R$ (m) & $R_F$ (m) & $R_I$ (m) & $F$ & $B$ & $I$ & $\widehat N$ \\
+  \midrule
+  flat & 54.8  & 54.8  & 115.0 & 0.500 & 0.657 & 0.575 & 5.26 \\
+  mod  & 119.7 & 119.7 & 237.8 & 0.500 & 0.646 & 0.571 & 5.17 \\
+  tv   & 141.8 & 141.8 & $256.0^{*}$ & 0.500 & 0.635 & 0.567 & 5.08 \\
+  \bottomrule
+ \end{tabular}
+\end{table}
+\noindent 来源：\source{q4}{typical\_radii.csv}。
+
+半径最长并不意味着半径处的预期响应规模最高：tv、mod、flat 按半径由远到近排序，而在各自边界处的模型响应数分别为 $5.08,5.17,5.26$ 只。这是在不同距离比较同一个总体行为终点，不是同距离三类叫声的实验比较。习得的传播曲线参数显示，tv 的基准保真度低于 mod，但对数距离衰减项较缓；这有利于 tv 在较宽松的保真度门槛下维持远距离结构。行为代理也不是靠近概率：Q3 的靠近阳性仅 $23$ 例（Q3 交付单），不能把表中的响应数解释为预期靠近数。
+
+\subsection{识别、噪声和可响应比例：哪一道门槛改变了结果}
+
+三种干预都能压缩半径，但作用位置不同。\Fig{fig:q4-sensitivity} 的左、中、右面板分别改变 $r$、$\theta_F$ 和 $\delta$；\Tab{tab:q4-sensitivity} 给出所有点对应的数值及边界处的模型响应数。每组只改表中所列的一个参数，其余保持典型条件；连线仅供比较已评估情景，不代表观测到的连续变化。
+
+\begin{figure}[htbp]
+ \centering
+ \includegraphics[width=\linewidth,height=.68\textheight,keepaspectratio]{../../q4/figures/sensitivity_radii.png}
+ \caption{Joint radius under changes in response proportion, fidelity threshold, and global fidelity decline. Zero encodes an empty feasible distance set.}
+ \label{fig:q4-sensitivity}
+\end{figure}
+
+\begin{table}[htbp]
+ \centering
+ \small
+ \caption{Scenario sensitivity of joint radius in metres and model-expected responder count. Each call column reports radius / count.}
+ \label{tab:q4-sensitivity}
+ \begin{tabular}{llrrr}
+  \toprule
+  Factor & Value & flat & mod & tv \\
+  \midrule
+  Fidelity threshold & 0.50 & 54.8 / 5.26 & 119.7 / 5.17 & 141.8 / 5.08 \\
+  & 0.60 & 28.3 / 5.39 & 51.2 / 5.52 & 45.3 / 5.58 \\
+  & 0.70 & 14.6 / 5.46 & 21.9 / 5.67 & 14.5 / 5.73 \\
+  \addlinespace
+  Global fidelity decline & 0\%  & 54.8 / 5.26 & 119.7 / 5.17 & 141.8 / 5.08 \\
+  & 5\%  & 46.1 / 5.30 & 95.7 / 5.30 & 105.0 / 5.28 \\
+  & 10\% & 38.0 / 5.34 & 74.7 / 5.41 & 75.3 / 5.43 \\
+  & 20\% & 24.0 / 5.42 & 41.4 / 5.57 & 34.1 / 5.64 \\
+  \addlinespace
+  Available response proportion & 0.25 & 0.0 / 1.38 & 0.0 / 1.44 & 0.0 / 1.44 \\
+  & 0.50 & 19.3 / 2.72 & 35.9 / 2.80 & 30.1 / 2.83 \\
+  & 0.75 & 54.8 / 3.94 & 119.7 / 3.88 & 141.8 / 3.81 \\
+  & 1.00 & 54.8 / 5.26 & 119.7 / 5.17 & 141.8 / 5.08 \\
+  \bottomrule
+ \end{tabular}
+\end{table}
+{\small\raggedright\noindent 来源：\source{q4}{threshold_sensitivity.csv}、\source{q4}{noise_sensitivity.csv}、\source{q4}{response_ratio_sensitivity.csv}。\par}
+
+\paragraph{识别要求。}
+提高 $\theta_F$ 不会改变 $I$ 曲线，但在所列三种门槛下，保真度硬门槛都先触及。中面板显示原先半径最长的 tv 不再领先：在 $\theta_F=0.60$ 时，mod 为 $51.2\,\mathrm{m}$、tv 为 $45.3\,\mathrm{m}$，两者在阈值 $0.50$ 时为 $119.7,141.8\,\mathrm{m}$。当门槛进一步提高至 $0.70$，flat 和 tv 分别只有 $14.6,14.5\,\mathrm{m}$。这对应更严格的信号结构要求，不意味着改变识别门槛会改变企鹅在固定距离上的行为。
+
+\paragraph{噪声代理。}
+右面板反映的是全距离保真度折减，所列四档仍由硬门槛控制。$5\%$ 折减时 tv 仍最长（$105.0\,\mathrm{m}$），$10\%$ 时 tv 和 mod 已相近（$75.3$ 对 $74.7\,\mathrm{m}$），$20\%$ 时 mod 超过 tv（$41.4$ 对 $34.1\,\mathrm{m}$）。更强的折减使远处信号更难达到同一保真度门槛。\Tab{tab:q4-sensitivity} 同时显示，tv 的边界响应数从 $5.08$ 上升到 $5.64$ 只，但比较位置从 $141.8$ 移到了 $34.1\,\mathrm{m}$。由 \eqref{eq:q4-behavior} 可知，在 $d,g,s,r$ 不变时，折减参数 $\delta$ 不进入 $B$，模型没有噪声到行为的映射；这里的响应数升高是比较位置移近、模型预测的行为代理较高所致，不是噪声提高响应的证据。\missing{同一距离和情境下实测噪声变化对总体或个体行为响应的估计}。
+
+\paragraph{可响应比例。}
+左面板可分清「声音传播本身」与「行为使综合分通过门槛」：改变 $r$ 不改变 $F$，只改变 $B$ 和进而改变 $I$。在 $r=0.25$ 时，三类叫声在 $4\,\mathrm{m}$ 的 $I$ 分别为 $0.438,0.446,0.427$，都小于 $I^*=0.5$，虽通过了保真度门槛却没有合格距离；表中 $0.0\,\mathrm{m}$ 是空集编码，$1.38/1.44/1.44$ 只为在 $4\,\mathrm{m}$ 求出的模型期望，不是在零距离的响应。$r=0.50$ 时，指数在 flat/mod/tv 的 $19.3/35.9/30.1\,\mathrm{m}$ 处率先触及门槛，排序为 mod、tv、flat；$r=0.75$ 时各类已回到声学门槛控制的基准半径，故从 $r=0.75$ 增至 $1.00$ 只增加那里预期的响应个体数，不再拉长半径。这些是外部假设的情境比较，不是在 Q3 中直接测得的可响应比例（\source{q4}{response\_ratio\_sensitivity.csv}）。
+
+\subsection{排名与权重稳定性的适用范围}
+
+名次对识别阈值并不稳定。\Fig{fig:q4-ranking} 只画阈值组，名次 $1$ 对应最长综合半径。依据 \source{q4}{ranking\_stability.csv}，$\theta_F=0.50$ 时顺序为 tv、mod、flat；$0.60$ 时为 mod、tv、flat；$0.70$ 时为 mod、flat、tv。最后一组的 flat 和 tv 在排名源表中分别约为 $14.62$ 与 $14.50\,\mathrm{m}$，散点的名次差不能被读成同样明显的半径差，更不表示两者在统计上可区分。这个变化与低阈值偏重「远处还能保留多少结构」、高阈值偏重「近处能否保持较高保真度」的模型含义一致。排名源表的噪声组亦与 \Tab{tab:q4-sensitivity} 一致：$0/5/10\%$ 折减均为 tv、mod、flat，$20\%$ 为 mod、tv、flat；该组排名不在 \Fig{fig:q4-ranking} 中。
+
+\begin{figure}[htbp]
+ \centering
+ \includegraphics[width=.88\linewidth,height=.68\textheight,keepaspectratio]{../../q4/figures/ranking_stability.png}
+ \caption{Call-type ranks in the fidelity-threshold scenarios, with rank one denoting the longest joint radius.}
+ \label{fig:q4-ranking}
+\end{figure}
+
+权重组得到一个有条件的稳定结果：五组权重均维持典型条件的综合半径和顺序，但 I-only 半径有明显变化。\Tab{tab:q4-weights} 按 flat、mod、tv 的固定顺序列出权重、综合半径与仅指数半径。比如传播加权时 flat 的 I-only 半径为 $87.7\,\mathrm{m}$，行为加权时可为 $158.3\,\mathrm{m}$，两者仍均大于 flat 的 F-only 半径 $54.8\,\mathrm{m}$。权重改变的是综合门槛与边界间的余量；只要声学门槛仍先触及，最终半径就不动。不能据此断言在 $r$ 较低或改变情境后，权重仍对最终半径无影响。
+
+\begin{table}[htbp]
+ \centering
+ \small
+ \caption{Weight sensitivity under baseline conditions. Radius triplets are ordered flat, mod, tv; an asterisk denotes truncation at the search limit.}
+ \label{tab:q4-weights}
+ \begin{tabular}{lccc}
+  \toprule
+  Scenario & $(w_F,w_B,w_C)$ & Joint radii (m) & Index-only radii (m) \\
+  \midrule
+  Default        & $(0.45,0.40,0.15)$ & $54.8,119.7,141.8$ & $115.0,237.8,256.0^{*}$ \\
+  Equal          & $(1/3,1/3,1/3)$    & $54.8,119.7,141.8$ & $152.3,256.0^{*},256.0^{*}$ \\
+  Fidelity-heavy & $(0.60,0.30,0.10)$ & $54.8,119.7,141.8$ & $87.7,194.5,240.0$ \\
+  Behavior-heavy & $(0.30,0.60,0.10)$ & $54.8,119.7,141.8$ & $158.3,256.0^{*},256.0^{*}$ \\
+  Context-heavy  & $(0.35,0.35,0.30)$ & $54.8,119.7,141.8$ & $145.2,256.0^{*},256.0^{*}$ \\
+  \bottomrule
+ \end{tabular}
+\end{table}
+\noindent 来源：\source{q4}{weight\_sensitivity.csv}、\source{q4}{ranking\_stability.csv}。Q4 交付单的权重摘要在有序半径列前重复了首位的 $141.8\,\mathrm{m}$，实际只有三类半径；逐叫声源表互相一致，本章采用源表列值。各权重下的 F-only 半径和响应数也与 \Tab{tab:q4-typical} 一致。
+
+\FloatBarrier
+\section{Section Summary \& Handoff}
+
+在给定传播曲线、总体响应模型、分量权重和门槛的条件下，典型半径的顺序为 tv、mod、flat，典型半径及边界响应规模见 \Tab{tab:q4-typical}。这种排序不能脱离门槛使用：更严的识别要求或更大的保真度折减会使 mod 领先，而较低的可响应比例会使综合指数而非保真度先失效。交接给综合保护分析的是有明确场景假设的距离和响应代理，不是单一安全距离、实测个体概率或噪声致害的因果估计。
+
+本问情景表为点估计，并未在本问独立开展统计检验或留出验证。Q2 的传播重复记录 Bootstrap、Q3 按试验编号分组的交叉验证和系数 Bootstrap 是对各自输入的验证或不确定性分析；不能相互替代，也不能直接把 Q2 的保真度阈值区间当作综合半径区间。Q3 汇聚 logistic 未显式估计试验随机效应，情境效应和远距离行为仍存在不确定性；本章情景只逐一扰动指定参数，未给出跨输入的联合误差传播或排名概率。\missing{综合指数、双门槛有效半径与响应个体数的联合置信区间和相应的排序不确定性}。\missing{对 $200$--$256\,\mathrm{m}$ 行为外推的独立回放验证}。
+
+后续验证优先补齐固定距离下的噪声与行为配对资料、可追踪的个体响应记录及锚区外距离的独立试验；在保真度和行为两侧保留重复记录，并区分总体反应、发声与靠近，才能检验半径和个体数换算各自是否可用。管理章节可用典型及受扰情境对照，确定何处应优先监测、复核或开展管理试验；在声学折减未与实测暴露和独立响应资料标定前，不将折减比例直接换算为分贝门槛或船舶管制尺度。
+
+\begin{registryframe}
+\begin{verbatim}
+## Section Symbol & Output Registry
+F_c, B_c, C, I_c, w_F, w_B, w_C [unitless]: components and index
+theta_F, I*, r, delta [unitless]: fidelity/index gates and scenario inputs
+R_c, R_F,c, R_I,c, d_eval,c [m]: joint, single-gate, and evaluation radii
+g, N_hat_c [birds]: group size and model-expected responders
+Outputs (flat/mod/tv): 54.8/119.7/141.8 m; 5.26/5.17/5.08 birds.
+Sensitivity: thresholds, uniform fidelity loss, weights, response ratio.
+\end{verbatim}
+\end{registryframe}

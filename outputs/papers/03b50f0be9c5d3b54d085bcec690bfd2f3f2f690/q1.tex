@@ -1,0 +1,286 @@
+\chapter{Problem 1：海面叫声的声学特征与分类}\label{chap:q1}
+
+\section{Sub-problem Restatement \& Solution Idea}
+
+本问区分非洲企鹅在海面发出的平直型（\texttt{flat}）、调制型（\texttt{mod}）和双声型（\texttt{tv}）叫声。第一步用 Data01 比较三类叫声的时长、基频、峰频、频谱分位频率和脉冲率，同时区分真实测量值与结构性缺失；第二步检验各声学指标的组间分布差异，并用分层交叉验证比较三种分类器；第三步对照 Data03--11 的传播相关性和 Data02 的回放行为比例，提出可在后续章节检验的解释。三步对应不同的证据：组间秩差异不等于分类贡献，分类器识别录音标签不等于企鹅能辨识叫声，传输后的波形相似度也不等于可观察的行为响应。
+
+Data01 的分析单位是单条叫声：$i$ 为样本索引，$i=1,\ldots,108$；$y_i\in\mathcal C=\{\mathrm{flat},\mathrm{mod},\mathrm{tv}\}$ 为无序分类标签，三类分别有 44、40、24 条。原表有 11 列，取其中 8 项声学特征作为分类输入。Data02 共 278 条回放记录，分析单位为单次回放；Data03--11 是类别与传播指标交叉形成的九个矩阵，分析单位为给定类别、指标和距离下的一条相关性重复记录。三套数据的分析单位不同，本章在叫声类型层面并读，不把传播或回放记录逐行追加到 Data01 的训练数据。
+\source{q1}{data_inventory.csv}
+
+\section{Methodology \& Mathematical Formulation}
+
+\subsection{特征、有效样本与缺失处理}
+
+令 $X=(x_{ij})$ 为 $108\times8$ 的声学特征矩阵，$j$ 为特征索引。Duration 是单次叫声时长（秒）；F01、F02、Fpeak 分别为第一基频、第二基频与峰值频率，Q25、Q50、Q75 分别为频谱的第 25、50、75 百分位对应的频率，均以 Hz 表示。PulseRate 是带振幅调制叫声的振幅调制速率，以 Hz（每秒脉冲数）表示；此处的测量含义和单位来自 Data01 数据发布者的方法说明\cite{fieldmethods}。已观测值属于对应的非负实数尺度，未观测值记为 NA，不能作为零值。令 $N_g$ 为类别 $g\in\mathcal C$ 的叫声总数，$n_{gj}$ 为该类特征 $j$ 的有效观测数，均以条计；$N_g-n_{gj}$ 是缺失条数。以 $\widehat Q_{gj}(u)$ 表示按有效观测计算的样本分位数，$u\in[0,1]$ 为无量纲分位概率。均值、标准差、中位数和下式的四分位距在原特征单位上汇报：
+\begin{equation}\label{eq:q1-iqr}
+  \mathrm{IQR}_{gj}=\widehat Q_{gj}(0.75)-\widehat Q_{gj}(0.25).
+\end{equation}
+这里的 $\widehat Q_{gj}$ 是任一声学变量在组内的样本分位数，和单条叫声本身的频谱 Q25、Q50、Q75 不同。$n_{gj}=0$ 时位置与离散度均不可估；交付将类别内整列缺失标为结构性缺失，局部缺失不作同样标记。描述统计和秩检验基于观测，不使用分类器的填补值。
+\source{q1}{descriptive_statistics.csv}
+
+\subsection{从正态性诊断到组间非参数比较}
+
+对每个类别与特征组合先用 Shapiro--Wilk 检查分布：$H_0$ 为该组该特征的有效观测来自正态总体，$H_1$ 为不来自正态总体。令 $x_{(k)}$ 为该组排序后的第 $k$ 个观测，$n$ 为有效样本数，$\bar x$ 为该组样本均值，$a_k$ 为由正态顺序统计量确定的无量纲系数。统计量为
+\begin{equation}\label{eq:q1-shapiro}
+ W=\frac{\left(\sum_{k=1}^{n}a_k x_{(k)}\right)^2}{\sum_{k=1}^{n}(x_{(k)}-\bar x)^2}.
+\end{equation}
+表中按名义水平 $\alpha=0.05$ 标记拒绝；$n<3$ 不输出检验结果，即使拒绝标记列为 \texttt{no}，也不能理解为数据支持正态性。存在明显非正态的指标，因此对类别差异统一采用秩方法，避免按每项正态性检验的结果切换主分析。
+\source{q1}{shapiro_wilk.csv}
+
+对三组均有有效观测的指标使用 Kruskal--Wallis（KW）作总体比较：$H_0$ 为三类的观测来自相同分布，$H_1$ 为至少一类分布有别。固定一个指标，记 $N=\sum_{g\in\mathcal C}n_g$ 为该指标的总有效数、$n_g$ 为各组有效数、$R_g$ 为各组在合并样本中的秩和；$t_v$ 为第 $v$ 个并列值的频数。这些是无量纲的计数或秩。计入并列秩校正的统计量为
+\begin{equation}\label{eq:q1-kw}
+ \begin{aligned}
+ T&=1-\frac{\sum_v(t_v^3-t_v)}{N^3-N},\\
+ H&=\frac{1}{T}\left[\frac{12}{N(N+1)}\sum_{g\in\mathcal C}\frac{R_g^2}{n_g}-3(N+1)\right].
+ \end{aligned}
+\end{equation}
+在三组齐全且秩方差非零时，以自由度 $|\mathcal C|-1$ 的卡方近似作总体检验。F02 和 PulseRate 均存在空组，不将它们改成两组 KW，也不以填补产生的伪观测补足组数。交付列出了 8 项指标的检验记录，但本文以 CSV 中实际有限的 $H,p$ 为准，按名义 $0.05$ 解读，不能将其当作跨指标校正后的结论。秩差异也不自动等于中位数差异：组间分布形状不同时，位置和形状变化都可能影响秩。
+\source{q1}{kruskal_wallis.csv}
+
+Dunn 型比较用秩均值的正态近似定位组对差异，$H_0$ 为指定两组的总体平均秩相同，$H_1$ 为其不同。按求解器 \texttt{q1\_solver.py} 的实现，每次仅合并非空的 $g,h$ 两组，不沿用 KW 的三组合并秩。设 $N_{gh}=n_g+n_h$，$T_{gh}$ 是用该组对的 $N_{gh}$ 与并列频数代入\eqref{eq:q1-kw}首式所得的校正因子；$\bar R_{g\mid gh},\bar R_{h\mid gh}$ 为组对内的秩均值，$S_{gh}^2=T_{gh}N_{gh}(N_{gh}+1)/12$ 为秩尺度。无量纲统计量及双侧原始 $p$ 值为
+\begin{equation}\label{eq:q1-dunn}
+ Z_{gh}=\frac{\bar R_{g\mid gh}-\bar R_{h\mid gh}}{\sqrt{S_{gh}^2(1/n_g+1/n_h)}},
+ \qquad p_{\rm raw}=2\bigl[1-\Phi(|Z_{gh}|)\bigr],
+\end{equation}
+其中 $\Phi$ 是标准正态分布函数。交付的 Dunn 校正族是同一指标对三种叫声的三个计划配对，因此 Bonferroni 乘数为 $m=3$。即使 PulseRate 仅有 mod--tv 可算，CSV 仍以 3 校正该对；它不是该指标三组 KW 已显著的证据。
+\source{q1}{dunn_posthoc_bonferroni.csv}
+
+Mann--Whitney 同样在每个可估组对内部合并排名。$H_0$ 为两组在同一抽样口径下分布相同，$H_1$ 为分布不同；令 $n_1,n_2$ 为两组有效样本量，$R_1^{(12)}$ 为组 1 在这两组合并样本中的秩和。交付按组 1 定向报告 $U_1$ 与无量纲的秩二列相关 $r_{\rm rb}\in[-1,1]$：
+\begin{equation}\label{eq:q1-mw-effect}
+ U_1=R_1^{(12)}-\frac{n_1(n_1+1)}{2},
+ \qquad r_{\rm rb}=\frac{2U_1}{n_1 n_2}-1.
+\end{equation}
+$r_{\rm rb}>0$ 表示组 1 相对于组 2 整体更偏高秩，负值反之；强度与方向应和显著性分开读。与 Dunn 相比，Mann--Whitney 按全部指标的计划配对作为全局比较族，交付固定 $m=24$（8 项指标各 3 对），不因空组或原始 $p$ 值删减分母。两种比较均按
+\begin{equation}\label{eq:q1-bonferroni}
+ p_{\rm adj}=\min(1,m p_{\rm raw})
+\end{equation}
+校正，并以 $p_{\rm adj}<0.05$ 判断；不可估的配对不生成 $p_{\rm adj}$。两法复用组对内的观测和秩序，但推断及多重校正口径不同，不构成独立样本复现。
+\source{q1}{mann_whitney_rank_biserial.csv}
+
+\subsection{分类器的逐折训练与 PCA 的独立口径}
+
+用 5 折 Stratified K-Fold 保持各折的类别比例大体一致，每折留出的样本只用于当折验证。令 $\mathcal I_{\ell}^{\rm tr}$ 为第 $\ell$ 折训练索引集合（$\ell=1,\ldots,5$）。逐列中位数由该训练折的观测估计，应用于该折训练与验证两侧的缺失单元：
+\begin{equation}\label{eq:q1-fold-impute}
+ m_{j\ell}=\operatorname{median}\{x_{ij}:i\in\mathcal I_{\ell}^{\rm tr},\ x_{ij}\ne\mathrm{NA}\},\qquad
+ \widetilde x_{ij}^{(\ell)}=\begin{cases}x_{ij},&x_{ij}\ne\mathrm{NA},\\m_{j\ell},&x_{ij}=\mathrm{NA}.\end{cases}
+\end{equation}
+填充值有对应特征的单位，既不依赖验证折也不以真实类别为条件，不写回原数据。按已提交的 \nolinkurl{src/apmcm2026/q1_solver.py}，五折分层洗牌的随机种子为 2026，也是 RF 与 SVM 所用的随机种子。RF 用 400 棵树、不作标准化；线性核 SVM 使用 $C=1.0$ 并启用概率输出，LDA 采用 scikit-learn 的默认线性判别设置。SVM 和 LDA 在每个训练折填补后估计标准化参数，RF 和 SVM 使用平衡类别权重。\missing{逐条样本的验证折归属清单}。样本级分层只能检验同类数据划分下的表现，\missing{叫声样本的个体或录音场次分组及独立外部验证}。
+
+为区分拟合与评分，记节点 $P$ 的类别加权比例为 $\pi_g(P)\in[0,1]$（三类之和为一），$W_P>0$ 为该节点样本的非负权重总和。树的分裂在候选特征和切点中择取纯度改善最大的方案。以 Gini 准则表述这种训练目标，候选子节点为 $P_{\mathrm L},P_{\mathrm R}$，无量纲分裂增益为
+\begin{equation}\label{eq:q1-tree-split}
+ J(P)=1-\sum_{g\in\mathcal C}\pi_g(P)^2,\qquad
+ \Delta J=J(P)-\sum_{K\in\{P_{\mathrm L},P_{\mathrm R}\}}\frac{W_K}{W_P}J(K).
+\end{equation}
+此式说明条件分裂如何利用特征，不把解释用的一般准则当作已验证的超参数详情。对于填补后的八维输入向量 $\widetilde{\boldsymbol x}$，以第 $b$ 棵树在对应叶给出的类别概率 $p_{bg}(\widetilde{\boldsymbol x})\in[0,1]$ 表示森林的预测，平均后选取概率最高的类别。这里 $B_{\mathrm{tree}}=400$ 是树数：
+\begin{equation}\label{eq:q1-rf-predict}
+ \widehat p_g(\widetilde{\boldsymbol x})=
+ \frac{1}{B_{\mathrm{tree}}}\sum_{b=1}^{B_{\mathrm{tree}}}p_{bg}(\widetilde{\boldsymbol x}),
+ \qquad \widehat g=\operatorname*{arg\,max}_{g\in\mathcal C}\widehat p_g.
+\end{equation}
+
+令 $\mathrm{TP}_g,\mathrm{FP}_g,\mathrm{FN}_g$ 为验证折将类别 $g$ 相对其余类别判别时的真阳性、假阳性、假阴性计数，$\mathcal R_g=\mathrm{TP}_g/(\mathrm{TP}_g+\mathrm{FN}_g)$ 为无量纲召回率。Macro-F1 对类别 F1 等权平均，balanced accuracy 对类别召回率等权平均。各折均有每类的真实样本，因此即使某类无正确预测，计数式仍给出明确的该类 F1：
+\begin{equation}\label{eq:q1-class-metrics}
+ \mathrm{Macro\text{-}F1}=\frac{1}{|\mathcal C|}
+ \sum_{g\in\mathcal C}\frac{2\mathrm{TP}_g}{2\mathrm{TP}_g+\mathrm{FP}_g+\mathrm{FN}_g},
+ \mathrm{BA}=\frac{1}{|\mathcal C|}\sum_{g\in\mathcal C}\mathcal R_g.
+\end{equation}
+ROC-AUC（OvR）按各类相对余类的评分顺序反映判别能力，也在 $[0,1]$ 内，和选定类别后的预测计数不是同一量。三个指标均以五折均值和折间标准差报告，交付的各折 AUC 均有限，未记录估计失败；折间标准差不是置信区间。混淆矩阵汇总验证预测，行是真实类别、列是预测类别、单元单位为条；不能用合并矩阵重新算一个 F1 来代替各折 F1 的均值。
+\source{q1}{classifier_fold_metrics.csv}
+\source{q1}{classifier_summary.csv}
+\source{q1}{confusion_matrix.csv}
+
+PCA 仅作描述性投影，与交叉验证预处理隔离。令 $\widetilde X^{\rm all}\in\mathbb R^{108\times8}$ 为全样本按列中位数填补后的矩阵，$\mu_j,s_j$ 为它各列的均值和标准差，单位同第 $j$ 个特征。标准化矩阵 $Z\in\mathbb R^{108\times8}$ 与前两主成分得分矩阵 $A\in\mathbb R^{108\times2}$ 均无量纲：
+\begin{equation}\label{eq:q1-pca}
+  z_{ij}=\frac{\widetilde x_{ij}^{\rm all}-\mu_j}{s_j},\qquad A=ZV_2,
+\end{equation}
+其中 $V_2\in\mathbb R^{8\times2}$ 是按方差从大到小取出的两个单位正交主方向。PCA 不使用类别拟合方向，只有绘图时按标签着色；全样本统计量不输入分类验证。Q1 交付单及得分表未给出 \missing{前两个主成分的载荷与解释方差比例}，不由二维图反推各特征的贡献。
+\source{q1}{pca_scores.csv}
+
+\section{Experimental Results \& Figure/Table-Anchored Analysis}
+
+\subsection{描述统计与结构性缺失}
+
+区分叫声的首要线索既有可度量的频率差异，也有指标是否可得的模式。\Fig{fig:q1-acoustic-distributions} 展示八项指标的箱线图，\Tab{tab:q1-descriptive} 选录时长、基频、峰频和脉冲率。flat、mod、tv 的 Duration 中位数为 $0.3672$、$0.3938$、$0.3833$，分布大幅重叠，单凭长短很难识别类别；F01 中位数依次为 $298.0$、$287.0$、$274.5$ Hz，说明 tv 的第一基频在本样本中整体偏低。flat 的 Fpeak 不仅中位数较高（$916.0$ Hz，对比 $831.0$ 与 $829.5$ Hz），中央一半数据的区间也更窄（IQR $138.75$ Hz，对比 $621.75$ 与 $616.75$ Hz）；峰频差异不能只描述成统一的频率平移。频谱 Q25 和 Q50 的组内中位数由 flat、mod 到 tv 递减（分别为 $537.5/501.0/495.0$ Hz 和 $908.0/864.5/844.5$ Hz），而 Q75 的中位数 $1099.0/1097.5/1083.0$ Hz 更接近，提示频谱上的差异并非全频段同步变化。
+\source{q1}{descriptive_statistics.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=.68\textheight,keepaspectratio]{../../q1/figures/acoustic_distributions.png}
+\caption{Distributions of eight acoustic features by call type. Triangles mark means; lines inside boxes mark medians.}\label{fig:q1-acoustic-distributions}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Selected acoustic summaries by call type.}\label{tab:q1-descriptive}
+\begin{tabular}{llrrrrr}
+\toprule
+Feature & Type & Valid $n$ & Missing $n$ & Mean & Median & IQR \\
+\midrule
+Duration & flat & 44 & 0 & 0.3706 & 0.3672 & 0.1165 \\
+Duration & mod  & 40 & 0 & 0.3980 & 0.3938 & 0.0968 \\
+Duration & tv   & 24 & 0 & 0.4147 & 0.3833 & 0.1184 \\
+F01 & flat & 44 & 0 & 289.45 & 298.00 & 43.25 \\
+F01 & mod  & 40 & 0 & 284.00 & 287.00 & 27.00 \\
+F01 & tv   & 24 & 0 & 271.04 & 274.50 & 18.25 \\
+F02 & flat & 0  & 44 & --- & --- & --- \\
+F02 & mod  & 0  & 40 & --- & --- & --- \\
+F02 & tv   & 24 & 0 & 304.00 & 303.50 & 16.00 \\
+Fpeak & flat & 44 & 0 & 868.91 & 916.00 & 138.75 \\
+Fpeak & mod  & 40 & 0 & 667.40 & 831.00 & 621.75 \\
+Fpeak & tv   & 24 & 0 & 676.25 & 829.50 & 616.75 \\
+PulseRate & flat & 0 & 44 & --- & --- & --- \\
+PulseRate & mod  & 34 & 6 & 28.930 & 28.358 & 14.008 \\
+PulseRate & tv   & 20 & 4 & 32.547 & 31.072 & 7.812 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+表中横线表示没有有效观测、相应统计量不可估。F02 在 flat、mod 分别全缺 44、40 条，只有 tv 的 24 条有第二基频测量，中位数为 $303.5$ Hz；这与双声类型的结构特征相符，但空白不能解释为第二基频是 $0$ Hz 或断言未记录声学成分在物理上绝对不存在。PulseRate 在 flat 全缺 44 条，mod、tv 分别缺 6、4 条；可测者的中位数为 $28.358$ 和 $31.072$。两个空箱线图面板中的组别空位体现记录缺失而非零脉冲率。mod 与 tv 的局部缺失也意味着上述脉冲率差异只描述可测样本。
+\source{q1}{descriptive_statistics.csv}
+
+\subsection{整体差异、两两差异和效应量}
+
+正态性诊断中，Fpeak 在 flat、mod、tv 三组的 $W$ 分别为 $0.8000$、$0.7854$、$0.8369$，相应 $p$ 值为 $2.925\times10^{-6}$、$3.406\times10^{-6}$ 和 $0.001259$。\Fig{fig:q1-acoustic-distributions} 中 Fpeak 的低频端延伸使均值低于中位数，和上述拒绝结果一致。F01 三组的名义 $p$ 值为 $0.0841$、$0.5392$、$0.3082$，这只是不拒绝正态性。F02 的 tv 组仍可作单组检验（$W=0.9127$，$p=0.04043$），但它在另两类无观测，不能据此开展三组检验；flat 的 PulseRate 亦无 Shapiro--Wilk 结果。
+\source{q1}{shapiro_wilk.csv}
+
+\Tab{tab:q1-kw} 表明 Fpeak 的总体秩差异最鲜明，最小有效 $p$ 四舍五入为 $0.002160$。8 个指标中 6 个有可估的三组检验；名义水平下 F01、Fpeak、Q50 拒绝同分布，Duration、Q25、Q75 没有达到该水平。F02 与 PulseRate 由于空组不可估，不属于未拒绝组。
+\source{q1}{kruskal_wallis.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Kruskal--Wallis tests by acoustic feature.}\label{tab:q1-kw}
+\begin{tabular}{lrrl}
+\toprule
+Feature & $H$ & Nominal $p$ & Status at $\alpha=0.05$ \\
+\midrule
+Duration  &  2.523 & 0.283229 & Not rejected \\
+F01       &  9.144 & 0.010335 & Rejected \\
+F02       & --- & --- & Not estimable \\
+Fpeak     & 12.276 & 0.002160 & Rejected \\
+Q25       &  2.157 & 0.340044 & Not rejected \\
+Q50       &  6.425 & 0.040248 & Rejected \\
+Q75       &  0.520 & 0.771175 & Not rejected \\
+PulseRate & --- & --- & Not estimable \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+两两检验中，最能经受校正的是 flat--mod 的 Fpeak 差异。\Tab{tab:q1-pairwise} 把同指标内 Dunn 和全局 Mann--Whitney 校正结果并列。Dunn 确定的配对包括 Fpeak 的 flat--mod、flat--tv，以及 F01 的 flat--tv、mod--tv；Mann--Whitney 全局校正后仅 Fpeak 的 flat--mod 仍低于 $0.05$（$U_1=1240$，$p_{\rm adj}=0.03077$，$r_{\rm rb}=0.409$），方向与 flat 的较高峰频一致。F01 两个与 tv 比较的 $r_{\rm rb}$ 同为正，但全局校正后不再拒绝；这不否定方向，只说明统计判断依赖于比较族。Q50 尽管 KW 的名义 $p$ 为 $0.040248$，Dunn 的最小校正 $p$ 为 $0.07788$，不定位特定组对。PulseRate 的 mod--tv 对比 $r_{\rm rb}=-0.179$，Dunn 与 Mann--Whitney 校正 $p$ 分别为 $0.82363$ 和 $1.00000$，观测脉冲率未提供稳健的这两类差异证据；这也不能替代 flat 从未有测量的比较。后一结果再次说明，模型利用某列区分类别，并不要求该列在所有组都有可观测的物理数值差异。
+\source{q1}{dunn_posthoc_bonferroni.csv}
+\source{q1}{mann_whitney_rank_biserial.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Selected pairwise rank comparisons with Bonferroni-adjusted probabilities.}\label{tab:q1-pairwise}
+\begin{tabular}{llrrrr}
+\toprule
+Feature & Group 1 vs. 2 & Dunn $p_{\rm adj}$ & MW $U_1$ & MW $p_{\rm adj}$ & $r_{\rm rb}$ \\
+\midrule
+F01 & flat vs. tv & 0.02147 & 737.5 & 0.17507 & 0.397 \\
+F01 & mod vs. tv & 0.03829 & 659.5 & 0.31233 & 0.374 \\
+Fpeak & flat vs. mod & 0.00379 & 1240.0 & 0.03077 & 0.409 \\
+Fpeak & flat vs. tv & 0.03080 & 728.0 & 0.25098 & 0.379 \\
+Fpeak & mod vs. tv & 1.00000 & 475.5 & 1.00000 & $-0.009$ \\
+Q50 & flat vs. tv & 0.07788 & 701.5 & 0.63344 & 0.329 \\
+PulseRate & mod vs. tv & 0.82363 & 279.0 & 1.00000 & $-0.179$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\FloatBarrier
+\subsection{预测性能、易混类别与主成分投影}
+
+在本次验证中，随机森林同时取得最高的三项分类指标。\Fig{fig:q1-model-metrics} 与 \Tab{tab:q1-classifier} 给出五折比较；RF 的 Macro-F1、balanced accuracy、ROC-AUC（OvR）分别为 $0.889$、$0.886$、$0.942$，两种线性对照的 Macro-F1 为 SVM $0.429$、LDA $0.357$。RF 的五折 Macro-F1 中第 1 折为 $0.818$、第 2 折为 $0.961$，表明整体排序虽清楚，留出子样本仍影响评估。差异与树模型可用条件分裂组合多个声学线索及填补模式相容，不表示已经隔离出优势的独立机制，亦不是针对各模型差异所作的显著性检验。
+\source{q1}{classifier_summary.csv}
+\source{q1}{classifier_fold_metrics.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Five-fold stratified cross-validation scores (mean $\pm$ standard deviation).}\label{tab:q1-classifier}
+\begin{tabular}{lccc}
+\toprule
+Model & Macro-F1 & Balanced accuracy & ROC-AUC (OvR) \\
+\midrule
+Random forest & $0.889\pm0.062$ & $0.886\pm0.067$ & $0.942\pm0.039$ \\
+Linear SVM   & $0.429\pm0.098$ & $0.449\pm0.099$ & $0.606\pm0.082$ \\
+LDA          & $0.357\pm0.053$ & $0.381\pm0.072$ & $0.597\pm0.061$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.86\linewidth,height=.68\textheight,keepaspectratio]{../../q1/figures/model_metrics.png}
+\caption{Classifier scores under five-fold stratified validation. Error bars show across-fold standard deviations.}\label{fig:q1-model-metrics}
+\end{figure}
+
+随机森林的剩余误差主要出现在 flat 与 mod 之间。\Fig{fig:q1-confusion-matrices} 的预测计数中，RF 正确识别 flat、mod、tv 分别为 $38/44$、$35/40$、$22/24$；flat 被判为 mod、mod 被判为 flat 各 5 条，mod 与 tv 的两个交叉格均为 0。相比之下，SVM 把 17 条 mod 判作 flat、13 条 flat 判作 tv，LDA 把 19 条 mod 判作 flat，并仅正确识别 4 条 tv。此处应以格内标注计数为准，不用面板间色深直接比较。flat 与 mod 均没有 F02 测量，因而不能依靠第二基频值直接区分；二者在时长和多项频谱特征上也有重叠。主要误分由此有声学上的合理解释，但混淆计数并不能证明任何单个特征导致了特定误分。
+\source{q1}{confusion_matrix.csv}
+\source{q1}{descriptive_statistics.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=.68\textheight,keepaspectratio]{../../q1/figures/confusion_matrices.png}
+\caption{Confusion matrices pooled across validation folds. Rows denote actual classes and columns denote predicted classes.}\label{fig:q1-confusion-matrices}
+\end{figure}
+
+前两主成分没有把三类样本分成彼此孤立的簇。\Fig{fig:q1-pca-scatter} 中央区域多类相互渗透，例如 flat 样本 16 的 $(\mathrm{PC1},\mathrm{PC2})=(0.118,0.161)$，mod 样本 84 为 $(-0.229,-0.165)$；tv 样本 89 的坐标为 $(-0.405,0.918)$，而同类样本 48 为 $(4.253,3.073)$，说明同一类也可跨越较宽的投影范围。图中的重叠符合多个时频特征分布有交叠的观察；无监督 PCA 优先保留全样本方差而不优化分类边界，二维重叠不能反驳 RF 在八维输入上取得的验证成绩。反过来，分类成绩也不保证低维投影有清晰聚类。
+\source{q1}{pca_scores.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.79\linewidth,height=.68\textheight,keepaspectratio]{../../q1/figures/pca_scatter.png}
+\caption{Descriptive projection onto the first two principal components of the imputed and standardized acoustic features.}\label{fig:q1-pca-scatter}
+\end{figure}
+
+\subsection{特征排序与测量可得性的区分}
+
+RF 最依赖的两列恰是缺失具有明显类别结构的两列。\Fig{fig:q1-feature-ranking} 中 RF 的前三列 F02、PulseRate、F01 的平均重要性及折间标准差分别为 $0.2341\pm0.0182$、$0.1804\pm0.0134$、$0.1157\pm0.0096$；线性 SVM 的 F01 排首位（$0.7466$），LDA 的 Fpeak 排首位（$0.3188$），F01 在 LDA 排第二，F02 在两种线性模型中均排最后。求解器按折提取 RF 的归一化不纯度重要性，或对线性模型每个特征的各组系数取绝对值后平均，再汇总跨折均值与标准差。条长不能跨模型按同一物理尺度比较。
+\source{q1}{feature_ranking.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=.68\textheight,keepaspectratio]{../../q1/figures/feature_ranking.png}
+\caption{Acoustic-feature rankings based on mean model importance or absolute coefficient across the validation folds.}\label{fig:q1-feature-ranking}
+\end{figure}
+
+把排序与估计条件合读才能区分候选指标。F02 和 PulseRate 的类内整列缺失使训练折中位数被重复写入相关类别的输入位置，树可能利用这种集中取值；其排名不表示已验证三类实测值有差异，更不表示企鹅的感知权重。F02 是双声结构的候选观测量，PulseRate 是时间结构的候选观测量，但都应连同可测性报告。F01 各组都有测量，得到总体秩证据、Dunn 的两处 tv 对比及多个分类器的靠前排名支持，是更适合作跨类型连续对照的频率指标；Fpeak 的 flat--mod 对比通过了全局校正，也应保留。\missing{去除缺失模式相关特征后的消融评估}，因此无法从交付分离真实声学数值与测量可得性对 RF 性能的贡献。
+
+\FloatBarrier
+\subsection{传播与行为的描述性对照}
+
+随距离增加，三类叫声的相关性总体减弱，但何者保真取决于考察的结构。令 $d$ 为传播观测距离（m），$r$ 为与参考录音的相关系数（无量纲，$r\in[-1,1]$）。\Fig{fig:q1-propagation-correlations} 分类型绘制语谱图、振幅谱、振幅包络的距离均值，保留原始重复记录的贡献而不把折线当拟合退化模型。观测首点为 $4$ m，末点为 $256$ m；文件名所指的 $1$ m 是参考录音位置，不是回归观测点，见第~\ref{chap:q2}~章。语谱图相关性在两个观测端点分别为 flat $0.908\rightarrow0.166$、mod $0.872\rightarrow0.250$、tv $0.824\rightarrow0.318$，tv 的振幅谱远端仍为 $0.371$，高于 mod 的 $0.278$ 和 flat 的 $0.192$；但远端的振幅包络以 mod 的 $0.223$ 较高，flat 和 tv 分别为 $0.170$、$0.139$。因此远端相对保留的频谱或时频结构和振幅时间轮廓不能互相替代，且图中有局部回升，不能假定每一步都严格下降。单靠这些端点不能确定波形何时失真到不能被识别，更不能直接估计通信距离。
+\source{q1}{propagation_summary.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=.68\textheight,keepaspectratio]{../../q1/figures/propagation_correlations.png}
+\caption{Mean propagation correlations by recording distance, call type, and signal representation.}\label{fig:q1-propagation-correlations}
+\end{figure}
+
+自然叫声回放的可计数行为总体多于对照，三种自然叫声所伴随的行为构成也不相同。令单次回放的总体响应标签 $Y\in\{0,1\}$ 对应 \texttt{ResponseYesNo}，组内响应率为 $Y=1$ 的次数占组内回放次数的比例，属于 $[0,1]$ 且无量纲；抬头、靠近和发声各按自己的二元标签计算，不能把三个分量相加当成总体率。按 Q1 交付单的三位小数口径，自然 call、control 的总体响应率分别为 $0.647$（$n=139$）和 $0.129$（$n=139$），即 $64.7\%$ 与 $12.9\%$。call 的总体值来自交付单，\Fig{fig:q1-playback-response-rates} 与源表只分列三类自然叫声及 control；对照率的源表完整值为 $0.12949640287769784$，直接舍入到三位小数为 $0.129$。按这三个自然叫声子组，flat、mod、tv 的总体响应率依次为 $0.604$、$0.636$、$0.690$；mod 的靠近比例 $0.242$ 高于 tv 的 $0.190$ 和 flat 的 $0.083$，tv 的发声比例为 $0.586$，control 未记录靠近。响应能体现刺激与行为的关联，却不能把无响应等同于未听见，亦不能仅凭未调整比例判定叫声的固定行为功能。
+\source{q1}{playback_response_summary.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.91\linewidth,height=.68\textheight,keepaspectratio]{../../q1/figures/playback_response_rates.png}
+\caption{Observed overall, head-raising, approach, and vocal response rates for natural calls and control playbacks.}\label{fig:q1-playback-response-rates}
+\end{figure}
+
+在待检验的功能解释上，flat 的较集中峰频提供易描述的频率特征，但两个频谱类指标在传播远端的均值较低，不能据此把它定义为只用于近距离通信；mod 在本组回放中的靠近比例较高，同时远端包络均值较高，提示可以检验时间轮廓与趋近行为是否相关，而不是预设调制必然引起靠近；tv 的 F02 可测性和远端频谱相关性提供了双声及远传的声学线索，其较高发声比例只提示可能的互动关联。第~\ref{chap:q2}~章区分较宽松阈值下的远距离潜力与严格阈值下的可靠保真，二者的领先类别并不相同；第~\ref{chap:q3}~章用实际配对和条件变量分析行为差异。只有结合这两章才可讨论这些假说有何支持，不能以条件预测值替代本章的观测比例。
+
+\FloatBarrier
+\section{Section Summary \& Handoff}
+
+本章在名义总体检验中辨识出 F01、Fpeak、Q50 的组间秩差异，最严格校正口径下保留了 flat--mod 的峰频差异；分类验证以 RF 表现最好，F02、PulseRate、F01 居其排序前三。三项排序的解释并不相同：前两项须连同类别相关缺失解读，F01 则可在三类样本上直接比较。向第~\ref{chap:q2}~章移交三类标签及对时频、频谱和振幅时间轮廓的区分：Data01 的基频、峰频和脉冲率用于解释可能被保留或损失的结构，随距离变化的模型输入则使用 Data03--11 直接提供的三种相关性，不能把训练重要性当作融合权重。向第~\ref{chap:q3}~章移交自然叫声/对照、自然叫声内部类型及抬头、发声、靠近的区分，由配对回放数据另行估计情境、距离与群体规模的条件关联；未证实 Data01 的逐条声学特征可与 Data02 刺激逐条对应，因此不把它们当作已纳入行为模型的协变量。
+
+\begin{registryframe}
+\begin{verbatim}
+## Section Symbol & Output Registry
+X [mixed units]: call-by-feature matrix; n_gj [calls]: valid per cell
+Duration [s]; F01, F02, Fpeak, Q25, Q50, Q75, PulseRate [Hz]
+H, Z_gh, U_1, r_rb [unitless]: rank tests and effect size
+RF outputs [unitless]: Macro-F1 0.8892; BA 0.8863; ROC-AUC 0.9418
+Feature order: F02, PulseRate, F01; missingness may aid discrimination.
+\end{verbatim}
+\end{registryframe}

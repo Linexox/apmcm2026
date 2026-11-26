@@ -1,0 +1,287 @@
+\chapter{Problem 2：叫声传播衰减与有效通信距离}\label{chap:q2}
+
+\section{Sub-problem Restatement \& Solution Idea}
+本问要区分两个不同的问题：传播后的叫声在声学上保留了多少原始结构，以及在指定的相似度门槛下，哪类叫声能够传得最远。针对平直型（\texttt{flat}）、调制型（\texttt{mod}）和双声型（\texttt{tv}），先用语谱图、振幅谱、振幅包络三种相关性构造同尺度保真度；再为每类叫声比较三种衰减模型，得到从离散观测距离到连续阈值距离的映射。最后，以单元内 Bootstrap 评估重复记录对距离估计的影响，以等权与逐指标扰动检验排名是否依赖权重。这里的“识别”只表示模型保真度达到假设门槛，不表示受试企鹅已识别、已作出行为响应，也不是声压级意义上的可听距离。
+
+\section{Methodology \& Mathematical Formulation}
+\subsection{观测基准、重复结构与趋势检验}
+设叫声类别 $c\in\{\mathrm{flat},\mathrm{mod},\mathrm{tv}\}$，指标 $j\in\{S,A,E\}$ 分别表示语谱图、振幅谱、振幅包络的相关性。观测距离集合为 $\mathcal D_{\mathrm{obs}}=\{4,8,16,32,64,128,256\}\,\mathrm{m}$。文件名中的 \texttt{correlation1m} 指用于计算相似度的 $1\,\mathrm{m}$ 参考录音，不是另一个传播观测点；模型以 $d_0=4\,\mathrm{m}$ 为首个观测基准，不添造 $1\,\mathrm{m}$ 观测。每个原始文件对应一个 $(c,j)$，原表七列依次对应上述距离；宽转长后以 \texttt{call\_type}、\texttt{metric}、\texttt{distance\_m}、\texttt{replicate}、\texttt{correlation}、\texttt{source\_file} 记录来源。按解析器定义，\texttt{replicate} 是文件内原矩阵行号，不是独立个体 ID。\Tab{tab:q2-inventory} 所列各型计数向量适用于对应的三个指标文件；每文件 \texttt{n\_rows}=300、\texttt{n\_long}=2100 是原表行数与名义距离格数，并非各文件有效记录数。仅非缺失相关值进入长表，实际长表为 17550 条记录；各单元的 $n$ 按有效值计。数据发布者说明了剔除被水花、其他动物发声或人为声重叠污染的声音片段，并对参考与远端重复录音作两两相关\cite{fieldmethods}；这不足以将每个空格或行号追溯到具体测量。\missing{逐条剔除或缺失的原因，以及行号到原始录音对的映射和跨距离、跨指标的可核验配对关系}。
+\source{q2}{data_inventory.csv} \source{q2}{propagation_long.csv} \source{q2}{summary_by_distance.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Source file mapping and valid replicate counts by distance}\label{tab:q2-inventory}
+\begin{tabular}{@{}lccc rrrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Source file ID} & \multicolumn{7}{c}{Distance (m)}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-11}
+Call type & $S$ & $A$ & $E$ & 4 & 8 & 16 & 32 & 64 & 128 & 256\\
+\midrule
+flat & Data03 & Data06 & Data09 & 300 & 300 & 300 & 290 & 250 & 230 & 290\\
+mod  & Data04 & Data07 & Data10 & 300 & 300 & 300 & 300 & 300 & 230 & 300\\
+tv   & Data05 & Data08 & Data11 & 300 & 300 & 300 & 270 & 290 & 190 & 210\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+将单元 $(c,j,d)$ 的有效相关值整理为 $n_{cjd}$ 维向量 $(r_{cjdi})_{i=1}^{n_{cjd}}$。其中 $r_{cjdi}\in[-1,1]$ 无量纲，$i$ 为单元内有效记录索引，$n_{cjd}\in\mathbb N$ 为有效数。先求样本均值 $\bar r_{cj}(d)$、样本标准差 $s_{cjd}$ 与标准误 $\mathrm{SE}_{cjd}$（均无量纲）；模型的观测单位是每类的一个距离均值，而不是将同距离的所有重复当作不同距离拟合。
+\begin{align}
+\bar r_{cj}(d)&=\frac{1}{n_{cjd}}\sum_{i=1}^{n_{cjd}}r_{cjdi},
+\qquad
+s_{cjd}^2=\frac{\sum_i[r_{cjdi}-\bar r_{cj}(d)]^2}{n_{cjd}-1},
+\qquad \mathrm{SE}_{cjd}=\frac{s_{cjd}}{\sqrt{n_{cjd}}}.
+\label{eq:q2-cell-mean}
+\end{align}
+对每个 $(c,j)$，用七对 $(d,\bar r_{cj}(d))$ 做 Spearman 检验，原假设 $H_0:\rho_s=0$，双侧备择 $H_1:\rho_s\ne0$；负统计量指向距离越远、相似度总体越低。令 $d_1<\cdots<d_7$，秩向量记为 $\operatorname{rank}$，另计非严格下降的相邻步数 $U_{cj}$，以区分总体秩趋势和逐段单调性：
+\begin{align}
+\widehat\rho_{s,cj}&=\operatorname{Corr}\!\left(\operatorname{rank}(d_1,\ldots,d_7),\operatorname{rank}(\bar r_{cj}(d_1),\ldots,\bar r_{cj}(d_7))\right),\label{eq:q2-spearman}\\
+U_{cj}&=\sum_{\ell=1}^{6}\mathbf 1\{\bar r_{cj}(d_{\ell+1})\ge\bar r_{cj}(d_\ell)\},\label{eq:q2-monotone-steps}
+\end{align}
+其中 $\widehat\rho_{s,cj}\in[-1,1]$，$U_{cj}\in\{0,\ldots,6\}$。下文对交付的双侧 $p$ 值作单项解读，不将九项检验合并为整体显著性结论。
+
+\subsection{CRITIC 信息权重与综合保真度}
+将三类叫声在七个距离上的均值排为 $X\in[-1,1]^{21\times3}$，以 $h$ 标记类别与距离组合，$X_{hj}=\bar r_{cj}(d)$。记 $L_j=\min_h X_{hj}$、$H_j=\max_h X_{hj}$，按列计算 $Z\in[0,1]^{21\times3}$；本数据三列均有 $H_j>L_j$。$\sigma_j$ 是标准化列的样本标准差，$R\in[-1,1]^{3\times3}$ 是同一批标准化列之间的 Pearson 相关矩阵，$C_j$ 是离散程度乘以指标间的非冗余程度。定义权重向量 $w\in[0,1]^3$，各分量无量纲且和为一。
+\begin{align}
+Z_{hj}&=\frac{X_{hj}-L_j}{H_j-L_j},\qquad R_{j\ell}=\operatorname{Corr}(Z_{\cdot j},Z_{\cdot\ell}),\label{eq:q2-critic-normalize}\\
+C_j&=\sigma_j\sum_{\ell=1}^{3}(1-R_{j\ell}),\qquad w_j=\frac{C_j}{\sum_{\ell=1}^{3}C_\ell} .\label{eq:q2-critic}
+\end{align}
+归一化只用于权重估计。用于拟合的综合保真度 $F_c(d;w)$ 是\emph{原尺度}均值的凸组合，无量纲，理论上仍在 $[-1,1]$ 内：
+\begin{equation}
+F_c(d;w)=\sum_{j\in\{S,A,E\}}w_j\bar r_{cj}(d),\qquad d\in\mathcal D_{\mathrm{obs}} .\label{eq:q2-composite}
+\end{equation}
+等权 $w=(1/3,1/3,1/3)$ 是对照；局部扰动情景一次只调一个 CRITIC 分量，其他分量在归一化前不变。令 $k$ 为被调指标，$\delta_w\in\{-0.2,0.2\}$ 为无量纲扰动比例，则
+\begin{equation}
+w_j^{(k,\delta_w)}=\frac{w_j[1+\delta_w\mathbf 1\{j=k\}]}{\sum_{\ell}w_{\ell}[1+\delta_w\mathbf 1\{\ell=k\}]} .\label{eq:q2-weight-sensitivity}
+\end{equation}
+扰动和等权均重新计算 $F_c$、比较候选模型并求阈值距离；排名稳定性是各名次的情景占比，并非概率置信度。\source{q2}{weights.csv} \source{q2}{sensitivity_weights_thresholds.csv}
+
+\subsection{候选模型、拟合准则与阈值反解}
+交付拟合表将参数记为 \texttt{p1}、\texttt{p2}。以下候选函数及参数次序按求解器 \texttt{q2\_solver.py} 的函数定义辨认，参数估计值只引用交付表。以 $x=d/(1\,\mathrm{m})$、$x_0=d_0/(1\,\mathrm{m})$ 表示以米为单位的无量纲距离数值。对每类 $c$，三种候选的表达式为
+\begin{align}
+\widehat F_{c,\mathrm{exp}}(d)&=\lambda_c+(1-\lambda_c)\exp[-\kappa_c(d-d_0)],\label{eq:q2-exp}\\
+\widehat F_{c,\mathrm{pow}}(d)&=A_c x^{-\beta_c},\label{eq:q2-power}\\
+\widehat F_{c,\log}(d)&=a_c-b_c\ln(x/x_0).\label{eq:q2-log}
+\end{align}
+渐近指数的参数依次为保真度下限 $\lambda_c\in[0,1]$（无量纲）及 $\kappa_c>0$（$\mathrm{m}^{-1}$），且被固定为 $\widehat F_{c,\mathrm{exp}}(d_0)=1$，不可当作 $4\,\mathrm{m}$ 观测值。幂律参数依次为尺度 $A_c>0$ 和幂指数 $\beta_c>0$，均无量纲；其尺度不是 $4\,\mathrm{m}$ 截距，模型中的 $1\,\mathrm{m}$ 单位也不创造观测值。对数线性参数依次为拟合基准值 $a_c$（实数、无量纲）及 $b_c\ge0$（无量纲，每单位自然对数距离增量的下降量）。候选函数在拟合和解释中以 $d\ge d_0$ 为起始条件；推断域取 $[4,256]\,\mathrm{m}$，而非把函数的数学延拓视为已验证的声传播规律。
+
+各候选于七个距离点进行带参数约束的非线性最小二乘，不按重复数量或单元标准误重新加权。对每个候选记 $y_\ell=F_c(d_\ell;w)$、$e_\ell=y_\ell-\widehat F_c(d_\ell)$、$\bar y=n^{-1}\sum_\ell y_\ell$，$n=7$，$q=2$ 为函数自由参数个数，均为计数或无量纲响应。残差平方和 $\mathrm{RSS}$、总平方和 $\mathrm{TSS}$ 及交付采用的比较口径为
+\begin{align}
+\mathrm{RSS}&=\sum_{\ell=1}^{n} e_\ell^2,\qquad
+\mathrm{TSS}=\sum_{\ell=1}^{n}(y_\ell-\bar y)^2,\label{eq:q2-rss}\\
+\mathrm{RMSE}&=\sqrt{\mathrm{RSS}/n},\qquad R^2=1-\mathrm{RSS}/\mathrm{TSS}\quad(\mathrm{TSS}>0),\label{eq:q2-rmse-r2}\\
+\mathrm{AICc}&=n\ln(\mathrm{RSS}/n)+2q+\frac{2q(q+1)}{n-q-1},\quad \mathrm{RSS}>0,\ n>q+1 .\label{eq:q2-aicc}
+\end{align}
+AICc 以小样本修正衡量候选间的相对拟合优劣，每类选分值最小者；相同参数数目下，结果仍须结合残差诊断，不能把样本内 $R^2$ 当作预测验证。\missing{独立传播试验或留出距离上的外部预测验证}。
+
+令无量纲 $\theta\in\{0.5,0.6,0.7\}$ 分别对应潜在、一般、可靠三档内部声学识别情景。若曲线在 $d\ge d_0$ 严格递减，阈值反解是拟合曲线由上向下达到 $\theta$ 的唯一距离。为看清边界，三种形式的解析反解为
+\begin{align}
+d^{\mathrm{exp}}_{c,\theta}&=d_0-\kappa_c^{-1}\ln\!\left(\frac{\theta-\lambda_c}{1-\lambda_c}\right),&&\lambda_c<\theta\le1,\ \lambda_c<1,\label{eq:q2-exp-root}\\
+d^{\mathrm{pow}}_{c,\theta}&=(1\,\mathrm{m})\left(\frac{A_c}{\theta}\right)^{1/\beta_c},&&0<\theta\le A_c x_0^{-\beta_c},\label{eq:q2-power-root}\\
+d^{\log}_{c,\theta}&=d_0\exp[(a_c-\theta)/b_c],&&b_c>0,\ \theta\le a_c .\label{eq:q2-threshold}
+\end{align}
+对于胜出的对数线性模型，$\partial\widehat F_c/\partial d=-b_c/d$，且 $\partial d^{\log}_{c,\theta}/\partial\theta=-d^{\log}_{c,\theta}/b_c<0$；门槛上调必令同一条曲线的阈值距离缩短。基准拟合值低于门槛时，$d\ge d_0$ 内没有达标距离，不将小于 $4\,\mathrm{m}$ 的代数解报告为有效距离。基准恰好等于门槛且严格下降时，交点为 $d_0$；常值曲线不存在唯一向下交点，指数渐近线不低于门槛时也没有有限向下交点。求解器在基准先作达标检查，再从观测上界起检查并在必要时扩大求根上界，对可括住的根数值求解；拟合失败或不能有效求根记为缺失，而非零米。若只能在 $256\,\mathrm{m}$ 以外找到根，则仅属模型外推，不能据此声称数据支持域外通信；在域内始终达标时，可报告到观测上界仍达标，但不能确认最大传播距离。三档阈值的点估计均在观测域内。\source{q2}{effective_distances.csv}
+
+\subsection{分层重抽样与不确定性口径}
+按 Q2 交付单，固定随机种子 2026，进行 1000 次 Bootstrap。每次在每个 $(c,j,d)$ 单元内有放回抽取原有效数 $n_{cjd}$ 条记录，形成重抽样均值与保真度。保留原样本给出的 CRITIC 权重 $w$ 及各型选中的模型族，重新估计参数并对三个阈值分别求根；这不是每次重估权重或重新选模。设 $D^{*(r)}_{c,\theta}$ 为第 $r$ 次有效阈值距离（米），取其中位数和百分位区间，$Q_p$ 表示有效距离经验分布的 $p$ 分位数：
+\begin{equation}
+\mathrm{Med}^*_{c,\theta}=Q_{0.5}(D^*_{c,\theta}),\qquad
+\mathrm{CI}^{*}_{95\%}(c,\theta)=\big[Q_{0.025}(D^*_{c,\theta}),Q_{0.975}(D^*_{c,\theta})\big].\label{eq:q2-bootstrap}
+\end{equation}
+区间是对给定模型族、权重、门槛和单元内重抽样机制的条件不确定性，不涵盖模型错配、阈值设定偏差、跨单元未知依赖或不同海况带来的变化，也不是单次回放的预测区间。\source{q2}{bootstrap_effective_distances.csv}
+
+\section{Experimental Results \& Figure/Table-Anchored Analysis}
+\subsection{总体负趋势不等于逐段下降}
+\Tab{tab:q2-trend} 中，平直型和调制型各指标的 Spearman 系数均为负，报告的单项 $p$ 值均小于常用的 $0.05$ 比较线，但各指标仍有非下降步。双声型的语谱图与振幅谱均为 $\widehat\rho_s=-0.679$、$p=0.09375$，不能在此比较线下排除零秩相关；包络为 $-0.857$、$p=0.01370$。以双声型的 $256\,\mathrm{m}$ 为例，振幅谱均值 $0.371$、振幅包络均值 $0.139$。同一传播距离下频率分布相似度与时域包络相似度可能保留得不同，这支持并列观察三种声学特征，不支持对具体传播机制或动物辨别线索作因果判断。\source{q2}{monotonicity.csv} \source{q2}{summary_by_distance.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Spearman trends and departure from strict monotonicity by call type and metric}\label{tab:q2-trend}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Call type & Metric & Spearman $\rho$ & $p$ value & Nondec. steps & Mean at 4 m & Mean at 256 m\\
+\midrule
+flat & Spectrogram & $-0.964$ & 0.00045 & 1 & 0.908 & 0.166\\
+flat & Amplitude spectrum & $-0.964$ & 0.00045 & 1 & 0.923 & 0.192\\
+flat & Amplitude envelope & $-0.893$ & 0.00681 & 1 & 0.650 & 0.170\\
+mod & Spectrogram & $-0.857$ & 0.01370 & 2 & 0.872 & 0.250\\
+mod & Amplitude spectrum & $-0.821$ & 0.02345 & 3 & 0.876 & 0.278\\
+mod & Amplitude envelope & $-0.929$ & 0.00252 & 2 & 0.675 & 0.223\\
+tv & Spectrogram & $-0.679$ & 0.09375 & 3 & 0.824 & 0.318\\
+tv & Amplitude spectrum & $-0.679$ & 0.09375 & 3 & 0.825 & 0.371\\
+tv & Amplitude envelope & $-0.857$ & 0.01370 & 2 & 0.626 & 0.139\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{幅值包络在综合指标中提供最多非冗余信息}
+\Tab{tab:q2-weights} 显示三种标准化标准差接近，但振幅包络的 CRITIC 信息量 $0.04204$ 高于语谱图 $0.02509$ 和振幅谱 $0.02403$，因而获得最大权重 $0.4612$。另一个重复记录层面的汇总诊断中，语谱图与振幅谱的 Pearson 系数为 $0.9700$，两者同振幅包络的系数分别为 $0.8337$、$0.8456$，说明按此汇总口径，前两种指标共同变化更强。该相关表使用重复记录，不是\eqref{eq:q2-critic-normalize} 的 $21$ 个均值组合矩阵，不能代入 CRITIC 信息量来复算权重。所得排序表示样本中的统计信息贡献，不表示企鹅主观上更依赖振幅包络。\source{q2}{critic_normalization.csv} \source{q2}{weights.csv} \source{q2}{metric_correlation.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{CRITIC normalization statistics, information scores, and weights}\label{tab:q2-weights}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Metric & Minimum & Maximum & Normalized SD & Contrast & CRITIC weight & Equal weight\\
+\midrule
+Spectrogram & 0.16597 & 0.91303 & 0.31173 & 0.02509 & 0.2752 & $1/3$\\
+Amplitude spectrum & 0.19215 & 0.92269 & 0.29876 & 0.02403 & 0.2636 & $1/3$\\
+Amplitude envelope & 0.13912 & 0.75415 & 0.29827 & 0.04204 & 0.4612 & $1/3$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{三类均选对数线性，但观测退化并非平滑}
+三类叫声的胜出模型一致，拟合强弱却不同。\Tab{tab:q2-fit} 中，对数线性相对每类的两个备选均有更低 AICc；平直型拟合最好（RMSE $0.0841$，$R^2=0.8618$），双声型即使在胜出模型下仍有较明显偏差（RMSE $0.1076$，$R^2=0.5608$）。双声型的指数备选 $R^2=-0.2124$，在样本内的残差平方和甚至大于用本型均值所得到的总平方和；指数模型固定首距值为一，与观测起点不吻合，是解释候选模型差异时应注意的结构限制。该比较只在指定的三个候选内成立。
+\source{q2}{model_fit_metrics.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Candidate model parameters and fit metrics under CRITIC weighting}\label{tab:q2-fit}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrrrl@{}}
+\toprule
+Call type & Model & p1 & p2 & RMSE & $R^2$ & AICc & Selected\\
+\midrule
+flat & Asymptotic exponential & 0.198034 & 0.016810 & 0.1146 & 0.7431 & $-23.329$ & No\\
+flat & Power law              & 1.227966 & 0.227721 & 0.1114 & 0.7571 & $-23.721$ & No\\
+flat & Log-linear             & 0.896263 & 0.151394 & 0.0841 & 0.8618 & $-27.668$ & Yes\\
+mod  & Asymptotic exponential & 0.218919 & 0.009816 & 0.1262 & 0.5679 & $-21.979$ & No\\
+mod  & Power law              & 1.114454 & 0.159313 & 0.1150 & 0.6409 & $-23.275$ & No\\
+mod  & Log-linear             & 0.899923 & 0.117659 & 0.1012 & 0.7219 & $-25.063$ & Yes\\
+tv   & Asymptotic exponential & 0.352042 & 0.015158 & 0.1788 & $-0.2124$ & $-17.102$ & No\\
+tv   & Power law              & 0.960775 & 0.125364 & 0.1142 & 0.5050 & $-23.372$ & No\\
+tv   & Log-linear             & 0.812964 & 0.087712 & 0.1076 & 0.5608 & $-24.209$ & Yes\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+代入胜出模型参数得到下式（显示值经四舍五入，距离估计引用交付表，不用显示参数重算）：
+\begin{equation}
+\left\{
+\begin{aligned}
+\widehat F_{\mathrm{flat}}(d)&=0.896263-0.151394\ln(d/d_0),\\
+\widehat F_{\mathrm{mod}}(d)&=0.899923-0.117659\ln(d/d_0),\\
+\widehat F_{\mathrm{tv}}(d)&=0.812964-0.087712\ln(d/d_0).
+\end{aligned}
+\right.
+\label{eq:q2-selected-curves}
+\end{equation}
+
+双声型的拟合起点最低，却在对数距离轴上下降最缓；因此低门槛附近它可以领先，但高门槛表现不能只由衰减斜率决定。\Fig{fig:q2-decay} 对照七个距离的保真度点值与胜出曲线：\Tab{tab:q2-residual} 所列 $4\,\mathrm{m}$ 双声型观测和拟合分别为 $0.7331$、$0.8130$，至 $128\,\mathrm{m}$ 分别为 $0.6145$、$0.5090$；调制型和双声型的观测点在 $64\,\mathrm{m}$ 仍达 $0.7346$ 和 $0.7156$，均高于各自拟合值。这些点显示部分中远距相似度比平滑衰减式预测更能保留，不能解释为叫声能量随距离增加，更不能认定企鹅在这些距离都能可靠识别。图上横轴以二为底分隔倍距，拟合式使用自然对数，两者不冲突；\texttt{decay\_curves.csv} 仅用于核对作图字段，文中点值引自表格交付。\source{q2}{fit_predictions_residuals.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.90\textwidth,height=.68\textheight,keepaspectratio]{../../q2/figures/decay_curves.png}
+\caption{Observed composite fidelity and selected decay curves by call type}\label{fig:q2-decay}
+\end{figure}
+
+残差在中段和远端呈现方向性的偏差：例如在 $64\,\mathrm{m}$，调制型与双声型残差分别为 $+0.1609$、$+0.1458$；在 $256\,\mathrm{m}$ 分别转为 $-0.1656$、$-0.1988$，且平直型的远端残差也为负（$-0.0921$）。平直型 $8$ 到 $16\,\mathrm{m}$ 的观测保真度从 $0.7486$ 回升到 $0.7940$。因而曲线反解给出的是平滑趋势所定义的距离，并不是从观测点逐段求最后一次实际达标；例如 $64\,\mathrm{m}$ 的调制型和双声型观测均超过可靠门槛，但模型下该门槛的交点更近。残差幅度和七个距离的稀疏性限制了对转折位置和局部保真度的解释。\source{q2}{fit_predictions_residuals.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Observed composite fidelity, fitted values, and residuals at each distance}\label{tab:q2-residual}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}r rrr rrr rrr@{}}
+\toprule
+ & \multicolumn{3}{c}{flat} & \multicolumn{3}{c}{mod} & \multicolumn{3}{c}{tv}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(l){8-10}
+Distance (m) & Obs. & Fit & Resid. & Obs. & Fit & Resid. & Obs. & Fit & Resid.\\
+\midrule
+4   & 0.7929 & 0.8963 & $-0.1033$ & 0.7823 & 0.8999 & $-0.1176$ & 0.7331 & 0.8130 & $-0.0798$\\
+8   & 0.7486 & 0.7913 & $-0.0427$ & 0.8409 & 0.8184 & 0.0226 & 0.7663 & 0.7522 & 0.0142\\
+16  & 0.7940 & 0.6864 & 0.1076 & 0.7565 & 0.7368 & 0.0197 & 0.6628 & 0.6914 & $-0.0286$\\
+32  & 0.6822 & 0.5814 & 0.1008 & 0.7112 & 0.6553 & 0.0560 & 0.6723 & 0.6306 & 0.0417\\
+64  & 0.5476 & 0.4765 & 0.0711 & 0.7346 & 0.5737 & 0.1609 & 0.7156 & 0.5698 & 0.1458\\
+128 & 0.3303 & 0.3716 & $-0.0413$ & 0.5161 & 0.4921 & 0.0240 & 0.6145 & 0.5090 & 0.1055\\
+256 & 0.1746 & 0.2666 & $-0.0921$ & 0.2450 & 0.4106 & $-0.1656$ & 0.2493 & 0.4482 & $-0.1988$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{阈值距离及 Bootstrap 区间}
+\Tab{tab:q2-thresholds} 同时报告原样本反解距离和 Bootstrap 中位数，两者不混用。潜在档下双声型为 $141.79\,\mathrm{m}$，领先调制型的 $119.74\,\mathrm{m}$ 与平直型的 $54.80\,\mathrm{m}$；若海上长距离信息传递以保留最低相似度为标准，双声型在本模型下最具优势。一般档换为调制型领先（$51.18\,\mathrm{m}$），可靠档亦由调制型领先（$21.88\,\mathrm{m}$）；可靠档平直型 $14.62\,\mathrm{m}$、双声型 $14.50\,\mathrm{m}$ 的点估计接近，且各自的区间明显重叠，不据此宣称二者可靠传播能力存在清晰差异。所有类别与阈值组合均有 1000 个有效距离，未出现失败计数；窄区间意味着单元内抽样对这些拟合反解值的扰动较小，不消除图表所示的曲线残差或阈值设定不确定性。\source{q2}{effective_distances.csv} \source{q2}{bootstrap_effective_distances.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{CRITIC threshold distances, bootstrap medians, and 95\% percentile intervals}\label{tab:q2-thresholds}
+\begin{tabular}{@{}llrrrrr@{}}
+\toprule
+Call type & Level & $\theta$ & Estimate (m) & Median (m) & 95\% CI (m) & Valid / failed\\
+\midrule
+flat & Potential & 0.5 & 54.80 & 54.77 & [53.78, 55.79] & 1000 / 0\\
+flat & General   & 0.6 & 28.31 & 28.30 & [27.63, 28.96] & 1000 / 0\\
+flat & Reliable  & 0.7 & 14.62 & 14.62 & [14.19, 15.05] & 1000 / 0\\
+mod  & Potential & 0.5 & 119.74 & 119.67 & [116.36, 123.17] & 1000 / 0\\
+mod  & General   & 0.6 & 51.18 & 51.16 & [50.14, 52.30] & 1000 / 0\\
+mod  & Reliable  & 0.7 & 21.88 & 21.86 & [21.47, 22.31] & 1000 / 0\\
+tv   & Potential & 0.5 & 141.79 & 141.93 & [138.26, 145.37] & 1000 / 0\\
+tv   & General   & 0.6 & 45.34 & 45.36 & [44.41, 46.33] & 1000 / 0\\
+tv   & Reliable  & 0.7 & 14.50 & 14.51 & [14.07, 14.93] & 1000 / 0\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{距离受权重影响，首选叫声取决于识别门槛}
+等权是最大权重项振幅包络作用减弱的对照，并不只是小数舍入的变化。\Tab{tab:q2-equal} 显示，等权下双声型潜在距离为 $212.39\,\mathrm{m}$，CRITIC 下为 $141.79\,\mathrm{m}$，但两者都将双声型排首位。一般档出现权重驱动的首位反转：等权下双声型 $66.97\,\mathrm{m}$，调制型 $63.37\,\mathrm{m}$；CRITIC 基线下调制型 $51.18\,\mathrm{m}$ 优于双声型的 $45.34\,\mathrm{m}$。这一方向与双声型远端频域指标比包络保留更多相似度相符。可靠档两种权重都选调制型，而第二、三名互换。\source{q2}{sensitivity_weights_thresholds.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Threshold distances and ranks under equal and CRITIC weights}\label{tab:q2-equal}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Level & Call type & Equal distance (m) & Equal rank & CRITIC distance (m) & CRITIC rank\\
+\midrule
+Potential & flat & 65.64 & 3 & 54.80 & 3\\
+Potential & mod & 147.19 & 2 & 119.74 & 2\\
+Potential & tv & 212.39 & 1 & 141.79 & 1\\
+General & flat & 34.64 & 3 & 28.31 & 3\\
+General & mod & 63.37 & 2 & 51.18 & 1\\
+General & tv & 66.97 & 1 & 45.34 & 2\\
+Reliable & flat & 18.28 & 3 & 14.62 & 2\\
+Reliable & mod & 27.28 & 1 & 21.88 & 1\\
+Reliable & tv & 21.11 & 2 & 14.50 & 3\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+把六种单项扰动与两种基线一起考虑，\Tab{tab:q2-ranks} 显示潜在档在全部情景中均为双声型、调制型、平直型；一般档调制型的第一名占比为 $0.875$，双声型为 $0.125$，平直型始终列末；可靠档调制型始终居首，双声型与平直型分别各有一半情景居第二。由此，稳健结论是“双声型在低门槛下最远、调制型在严格门槛下最远”，而不是“某一种在所有设定下最优”。排名相同也不等于距离数值稳健；例如双声型在包络权重调高前后对应的两种情景，其潜在距离分别为 CRITIC 基线的 $141.79\,\mathrm{m}$ 和上调包络再归一化后的 $123.20\,\mathrm{m}$。\source{q2}{ranking_stability.csv} \source{q2}{sensitivity_weights_thresholds.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Rank fractions across the eight weight scenarios at each threshold level}\label{tab:q2-ranks}
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+Level & Call type & Rank 1 fraction & Rank 2 fraction & Rank 3 fraction\\
+\midrule
+Potential & flat & 0 & 0 & 1\\
+Potential & mod  & 0 & 1 & 0\\
+Potential & tv   & 1 & 0 & 0\\
+General & flat & 0 & 0 & 1\\
+General & mod  & 0.875 & 0.125 & 0\\
+General & tv   & 0.125 & 0.875 & 0\\
+Reliable & flat & 0 & 0.5 & 0.5\\
+Reliable & mod  & 1 & 0 & 0\\
+Reliable & tv   & 0 & 0.5 & 0.5\\
+\bottomrule
+\end{tabular}
+\end{table}
+\FloatBarrier
+
+\section{Section Summary \& Handoff}
+本问把三种相关性整理为可比较的保真度。相同的候选选择规则给三类叫声留下同一函数形式，但给出不同的起点与衰减率：双声型拟合斜率最缓，支持其低门槛下保持远距相似度的优势；调制型在可靠档的排名对八种权重情景均稳健。观测保真度的局部回升及远端残差意味着模型距离应读作趋势门槛，而不是已观察到的识别极限。\missing{可用来标定三档相关性门槛的独立识别标签或心理声学证据}。
+
+向第\ref{chap:q4}章交接的是式\eqref{eq:q2-selected-curves} 的各型 $(a_c,b_c)$、$d_0=4\,\mathrm{m}$、$[4,256]\,\mathrm{m}$ 的传播数据域与条件性阈值结果\Tab{tab:q2-thresholds}。Q2 的 $\theta$ 是保真度曲线内部的解释门槛；Q4 可将同尺度的 $\theta_F$ 作为声学硬门槛，但还需另设综合效能外部门槛 $I^*$ 并同时检查行为与情境分量（见 Q4 交付单）。本问的三项 CRITIC 权重只用于合成声学特征，不是 Q4 对保真度、行为和情境的权重；本问的反函数距离与 Bootstrap 区间也不是综合有效半径或行为响应概率。
+
+\begin{registryframe}
+\begin{verbatim}
+## Section Symbol & Output Registry
+d, d_0, d_(c,theta) [m]: distance, first observation, threshold distance
+r_cjdi, F_c, a_c, b_c, theta [unitless]: correlations, fit, and gate
+CRITIC weights (spectrogram, spectrum, envelope): 0.2752/0.2636/0.4612
+Outputs (flat/mod/tv): potential 54.8/119.7/141.8 m;
+  reliable 14.6/21.9/14.5 m; threshold uncertainty in bootstrap table.
+\end{verbatim}
+\end{registryframe}
