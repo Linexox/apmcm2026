@@ -1,4 +1,4 @@
 context,q3_context_logit_effect,normalized_context_reliability,interpretation
-after,0.0,0.6127206859810257,Q3 context effect normalized by maximum observed context odds
-commuting,-0.17274419924787632,0.5155142684449914,Q3 context effect normalized by maximum observed context odds
-searching,0.4898460978145342,1.0,Q3 context effect normalized by maximum observed context odds
+after,0.0,0.6127206859810257,Q3 overall-response context effect normalized by maximum observed context odds
+commuting,-0.17274419924787632,0.5155142684449914,Q3 overall-response context effect normalized by maximum observed context odds
+searching,0.4898460978145342,1.0,Q3 overall-response context effect normalized by maximum observed context odds

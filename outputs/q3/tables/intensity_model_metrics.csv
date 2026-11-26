@@ -1,0 +1,13 @@
+behavior,component,metric,mean,std,cv_scheme
+HeadsUp,positive_intensity,log_rmse,0.5932352389782248,0.08469728406769518,5-fold GroupKFold by expID; positive intensity among responders only
+HeadsUp,positive_intensity,log_mae,0.4843977411912118,0.07894750801772338,5-fold GroupKFold by expID; positive intensity among responders only
+HeadsUp,positive_intensity,backtransformed_rmse,13.513424749522205,3.522430882537056,5-fold GroupKFold by expID; positive intensity among responders only
+HeadsUp,positive_intensity,backtransformed_mae,10.469804025807484,2.8994916103525137,5-fold GroupKFold by expID; positive intensity among responders only
+Vocal,positive_intensity,log_rmse,0.7715872503543291,0.12994535299721038,5-fold GroupKFold by expID; positive intensity among responders only
+Vocal,positive_intensity,log_mae,0.6167424418600034,0.108208334102498,5-fold GroupKFold by expID; positive intensity among responders only
+Vocal,positive_intensity,backtransformed_rmse,3.0520387256549517,1.45940234987933,5-fold GroupKFold by expID; positive intensity among responders only
+Vocal,positive_intensity,backtransformed_mae,2.119273901871091,0.8739771975539236,5-fold GroupKFold by expID; positive intensity among responders only
+Approach,positive_intensity,log_rmse,0.6799598778670044,0.2804991115309202,5-fold GroupKFold by expID; positive intensity among responders only
+Approach,positive_intensity,log_mae,0.6076969325795651,0.24917496396894753,5-fold GroupKFold by expID; positive intensity among responders only
+Approach,positive_intensity,backtransformed_rmse,31.719610533919695,25.221753569065594,5-fold GroupKFold by expID; positive intensity among responders only
+Approach,positive_intensity,backtransformed_mae,26.57531800001101,19.291276535156772,5-fold GroupKFold by expID; positive intensity among responders only

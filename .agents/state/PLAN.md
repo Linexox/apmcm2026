@@ -28,7 +28,7 @@ G1--G7 已由 Q1 工作 Agent 首轮运行满足，主控需复核输出目录�
 - G3-4 组合模型：HeadsUp/Vocal/Approach 编码为 8 个状态，输出 call/control 观测概率与 cluster bootstrap CI，并拟合包含 Type、CallType、Context、Distance、Npenguins 的统一 multinomial logistic 系数和预测分布。
 - G3-5 延迟模型：三种行为分别拟合响应概率 logistic 与正延迟样本的 log(latency) OLS，NA 与 no-response 不当作 0，输出缺失/零/正延迟计数和响应概率交叉验证误差。
 - G3-6 代表性预测：Npenguins=8、Distance=50/100/150 m、Context=after、flat/mod/tv，输出三种行为概率和延迟，概率低于 0.5 或无正延迟支持时记为“无响应”。
-- G3-7 交付与验证：输出 outputs/q3/ 四项结构、表格、坐标、图像和交付单，运行 Q3 管线与定向编译。全仓 compileall 的既有 Q4 语法错误须在日志中准确记录。
+- G3-7 交付与验证：输出 outputs/q3/ 四项结构、表格、坐标、图像和交付单，运行 Q3 管线与定向编译。全仓 compileall 结果须在日志中准确记录。
 
 ## Q3 已验证状态
 

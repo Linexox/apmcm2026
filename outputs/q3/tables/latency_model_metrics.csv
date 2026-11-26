@@ -1,7 +1,19 @@
 behavior,component,metric,mean,std,cv_scheme
 HeadsUp,response_probability,auc,0.7447959742884903,0.047753882180735785,5-fold GroupKFold by expID
 HeadsUp,response_probability,balanced_accuracy,0.624291855952871,0.0487680755778632,5-fold GroupKFold by expID
+HeadsUp,positive_latency,log_rmse,0.7083498378308667,0.05697307745261988,5-fold GroupKFold by expID; positive latency only
+HeadsUp,positive_latency,log_mae,0.6050042023141694,0.046766053188056086,5-fold GroupKFold by expID; positive latency only
+HeadsUp,positive_latency,backtransformed_rmse,1.9768502556057073,0.5295129218219553,5-fold GroupKFold by expID; positive latency only
+HeadsUp,positive_latency,backtransformed_mae,1.4781093604113897,0.21231997027901822,5-fold GroupKFold by expID; positive latency only
 Vocal,response_probability,auc,0.8879231946292061,0.039971140389788294,5-fold GroupKFold by expID
 Vocal,response_probability,balanced_accuracy,0.7749350945751875,0.050364651608375145,5-fold GroupKFold by expID
+Vocal,positive_latency,log_rmse,0.8261943761176438,0.11819383097497838,5-fold GroupKFold by expID; positive latency only
+Vocal,positive_latency,log_mae,0.6881065600911238,0.08661672015755974,5-fold GroupKFold by expID; positive latency only
+Vocal,positive_latency,backtransformed_rmse,4.808458393158402,3.32868996606447,5-fold GroupKFold by expID; positive latency only
+Vocal,positive_latency,backtransformed_mae,2.98490762427292,1.3004331627746928,5-fold GroupKFold by expID; positive latency only
 Approach,response_probability,auc,0.7942884615384616,0.09899277512337565,5-fold GroupKFold by expID
 Approach,response_probability,balanced_accuracy,0.5,0.0,5-fold GroupKFold by expID
+Approach,positive_latency,log_rmse,0.7294176652776121,0.26328128155788777,5-fold GroupKFold by expID; positive latency only
+Approach,positive_latency,log_mae,0.6234318259418122,0.26377375406800546,5-fold GroupKFold by expID; positive latency only
+Approach,positive_latency,backtransformed_rmse,8.856103726345662,6.553891483727412,5-fold GroupKFold by expID; positive latency only
+Approach,positive_latency,backtransformed_mae,6.935075814168859,5.38988074405257,5-fold GroupKFold by expID; positive latency only

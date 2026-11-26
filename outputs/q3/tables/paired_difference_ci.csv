@@ -1,0 +1,5 @@
+metric,n_pairs,estimate_call_minus_control,bootstrap_ci_low,bootstrap_ci_high,method
+overall_response,139,0.5179856115107914,0.4316546762589928,0.60431654676259,paired expID bootstrap percentile 95% CI
+HeadsUp,139,0.302158273381295,0.2228417266187052,0.38848920863309355,paired expID bootstrap percentile 95% CI
+Vocal,139,0.5107913669064749,0.4244604316546763,0.5971223021582733,paired expID bootstrap percentile 95% CI
+Approach,139,0.16546762589928057,0.1079136690647482,0.2302158273381295,paired expID bootstrap percentile 95% CI

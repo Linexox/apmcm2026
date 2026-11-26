@@ -49,6 +49,9 @@
 | `tables/data_inventory.csv` | 九个原始文件的映射、范围、长表行数和各距离重复数 |
 | `tables/effective_distances.csv` | CRITIC 综合保真度的三层阈值反函数距离 |
 | `tables/fit_predictions_residuals.csv` | 每类叫声七个观测距离的 F(d)、拟合值和残差 |
+| `tables/leave_one_distance_error_summary.csv` | 逐类别内部留出误差汇总（MAE、RMSE、偏差和最大绝对误差） |
+| `tables/leave_one_distance_error_summary_by_distance.csv` | 逐留出距离汇总误差及训练域内外标识 |
+| `tables/leave_one_distance_errors.csv` | 逐类别逐距离内部留出误差；留出后重新计算 CRITIC 权重并仅用其余距离拟合/选模 |
 | `tables/metric_correlation.csv` | 三种相关性指标的 Pearson 相关矩阵长表 |
 | `tables/model_fit_metrics.csv` | 三类叫声×三种模型的参数、RMSE、R²、AICc、BIC |
 | `tables/monotonicity.csv` | 指标均值随距离的 Spearman 趋势和非单调步数 |
@@ -73,3 +76,25 @@ flat 和 mod 的指标均呈显著负 Spearman 趋势，但存在非严格下降
 ### 边界条件与局限性
 
 观测距离只有 4–256 m，超出观测范围的阈值距离依赖模型外推。拟合使用各距离观测均值，重复记录不确定性通过 Bootstrap 传播。未观测的 1 m 点不参与拟合。相关性阈值代表识别情景假设，不能直接解释为已标注的行为识别事件。
+
+## 内部距离留出验证
+
+留一距离检验同时留出同一个距离的 flat、mod、tv 三类叫声和三个相关性指标。每个折只用其余六个距离重新计算 CRITIC 权重、拟合并按 AICc 选择模型，再预测被留出距离。逐类别逐距离结果见 `leave_one_distance_errors.csv`。
+
+| 叫声 | 留出距离数 | MAE | RMSE | 平均误差（预测−观测） | 最大绝对误差 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| flat | 7 | 0.1191 | 0.1298 | 0.0235 | 0.1938 |
+| mod | 7 | 0.1275 | 0.1681 | 0.0274 | 0.3226 |
+| tv | 7 | 0.1366 | 0.1786 | 0.0244 | 0.3789 |
+
+| 留出距离（m） | MAE | RMSE | 平均误差（预测−观测） | 训练域关系 | 外推 |
+| ---: | ---: | ---: | ---: | --- | --- |
+| 4 | 0.1878 | 0.1900 | 0.1878 | below_training_domain | yes |
+| 8 | 0.0375 | 0.0409 | 0.0021 | within_training_domain | no |
+| 16 | 0.0632 | 0.0794 | -0.0400 | within_training_domain | no |
+| 32 | 0.0751 | 0.0806 | -0.0751 | within_training_domain | no |
+| 64 | 0.1541 | 0.1612 | -0.1541 | within_training_domain | no |
+| 128 | 0.0801 | 0.0939 | -0.0412 | within_training_domain | no |
+| 256 | 0.2963 | 0.3070 | 0.2963 | above_training_domain | yes |
+
+4 m 和 256 m 留出时分别位于训练域下界之外和上界之外，属于外推。其余距离位于训练域内部。该检验是同一批 raw 记录的内部距离留出，不是独立海试。raw 元数据只能追溯到文件、叫声类别、相关性指标、距离和重复计数层级。结果不包含现场录音身份，也不含心理声学识别标签。

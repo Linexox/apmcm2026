@@ -2,28 +2,48 @@
 
 ## 核心数值结论
 
-- **总体响应率**：自然 call 的 ResponseYesNo 率为 0.647（n=139，Wilson 95% CI 0.565–0.722），control 为 0.129（n=139，0.084–0.195）。McNemar 精确检验 p=7.748e-20，Fisher 精确检验 OR=12.35。
-- **分类差异**：CallType 分组下 flat/mod/tv/control 的响应率分别为 0.604/0.636/0.690/0.129，卡方检验 p=1.919e-19。
-- **总体响应 logistic**：5 折分组交叉验证（GroupKFold 按 expID，保持 call/control 配对同折）ROC-AUC=0.832±0.031，balanced accuracy=0.780。Type_call（自然叫声相对 control）的 OR=12.72。
-- **行为组合（8 状态）**：control 仅出现 无响应/仅抬头/仅发声 三种状态（概率 0.871/0.094/0.036），从不靠近；call 覆盖全部 8 种状态。统一 multinomial logistic 样本内 accuracy=0.680、log-loss=0.962。
-- **两部分延迟模型**：对 HeadsUp/Vocal/Approach 分别拟合 响应概率(logistic)+log(延迟)(OLS)。观测中位延迟为 HeadsUp=2.0s, Vocal=3.1s, Approach=8.0s，正延迟样本数为 HeadsUp=59, Vocal=81, Approach=23。
+- **总体响应率**：自然 call 为 0.647（n=139，Wilson 95% CI 0.565–0.722），control 为 0.129（n=139，0.084–0.195）；139 个配对 expID 的 McNemar 精确 p=7.748e-20。
+- **总体模型**：5 折 `GroupKFold(expID)` ROC-AUC=0.832±0.031，balanced accuracy=0.780；`Type_call` OR=12.72，bootstrap 95% CI 7.16–25.24。
+- **8 状态联合模型**：g=8，状态字符串顺序为 HeadsUp–Vocal–Approach；样本内 accuracy=0.680，log-loss=0.962。`state_anchors.csv` 给出 Context=after、Npenguins=8、50/100/150 m、flat/mod/tv/control 的 96 个模型概率。
+- **配对差**：总体 ResponseYesNo 的 call−control 差为 0.518，bootstrap 95% CI 为 0.432–0.604；HeadsUp/Vocal/Approach 的可估计配对差见 `paired_difference_ci.csv`。
+| 配对指标 | call−control | bootstrap 95% CI |
+| --- | ---: | ---: |
+| overall_response | 0.518 | 0.432–0.604 |
+| HeadsUp | 0.302 | 0.223–0.388 |
+| Vocal | 0.511 | 0.424–0.597 |
+| Approach | 0.165 | 0.108–0.230 |
 
-## 数据口径与实验设计
+## 数据口径、编码与证据边界
 
-- 样本共 278 行 = 139 个 expID 的完全配对（每个 expID 各含 call 与 control 一次）。响应率 CI、系数 bootstrap 和 5 折 GroupKFold 均按 expID 簇处理，McNemar 检验使用同一配对表。
-- Npenguins 全样本中位数为 8（范围 1–40）；Distance 观测值为 5;10;20;30;40;50;60;70;80;100;120;150;200 m。
-- 稀疏性：Approach 阳性仅 23 例，8 状态中 仅靠近/抬头+靠近/发声+靠近 的 n 分别为 1/3/5，其 multinomial 系数不稳定，见文末局限。
+- 数据为 278 行、139 个 expID，call/control 完全配对；Npenguins 中位数为 8，Distance 单位为 m，latency 与 duration 单位为 s，VocalNcalls 单位为次。
+- 总体 logistic 和三项行为概率使用 pooled 设计：Context 参考 after，CallType 参考 tv（control 由 `Type_call=0` 表示），Distance/Npenguins 使用全样本 z 分数。系数 bootstrap、响应率 bootstrap、配对差 bootstrap 都按 expID 重抽样；验证折按 expID 分组。
+- `Approach` 阳性仅 23 例；观测 8 状态计数为 000/001/010/011/100/101/110/111 = 170/1/34/5/23/3/28/14。含 Approach 的稀疏状态和 control 下未观测的靠近状态不支持稳定的单项系数显著性结论。
+- 联合模型的类型间比较是条件预测对比，不是随机化处理效应；50–150 m 的 anchor 是模型外推/插值结果，不能替代该距离每个叫声类型的完整观测配对。
 
-## 预测变量编码与模型
+## 统一 8 状态 anchor 概率
 
-预测设计矩阵采用满秩嵌套编码，同时纳入 Type 与 CallType 且无共线性：
+下表为 `state_anchors.csv` 的宽表摘录；完整长表仍保留三位状态字符串和单一 `probability` 字段。
 
-- Context_commuting、Context_searching（参考水平 after）
-- Type_call（自然叫声相对 control）
-- CallType_flat、CallType_mod（自然叫声内，参考水平 tv）
-- Distance_z、Npenguins_z（z 标准化：Distance 均值 80.3±43.4 m，Npenguins 均值 10.8±9.6）
+| CallType | Distance (m) | 000 | 001 | 010 | 011 | 100 | 101 | 110 | 111 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| flat | 50 | 0.351 | 0.006 | 0.149 | 0.011 | 0.066 | 0.023 | 0.313 | 0.082 |
+| flat | 100 | 0.383 | 0.003 | 0.227 | 0.011 | 0.044 | 0.006 | 0.270 | 0.058 |
+| flat | 150 | 0.388 | 0.001 | 0.320 | 0.009 | 0.027 | 0.001 | 0.215 | 0.038 |
+| mod | 50 | 0.321 | 0.008 | 0.108 | 0.061 | 0.150 | 0.033 | 0.184 | 0.136 |
+| mod | 100 | 0.374 | 0.004 | 0.176 | 0.060 | 0.106 | 0.008 | 0.169 | 0.103 |
+| mod | 150 | 0.399 | 0.002 | 0.262 | 0.054 | 0.069 | 0.002 | 0.142 | 0.071 |
+| tv | 50 | 0.325 | 0.009 | 0.239 | 0.026 | 0.123 | 0.025 | 0.133 | 0.120 |
+| tv | 100 | 0.343 | 0.004 | 0.352 | 0.023 | 0.078 | 0.006 | 0.111 | 0.082 |
+| tv | 150 | 0.329 | 0.001 | 0.470 | 0.018 | 0.045 | 0.001 | 0.084 | 0.051 |
+| control | 50 | 0.841 | 0.002 | 0.026 | 0.003 | 0.109 | 0.004 | 0.008 | 0.008 |
+| control | 100 | 0.877 | 0.001 | 0.038 | 0.003 | 0.069 | 0.001 | 0.007 | 0.005 |
+| control | 150 | 0.892 | 0.000 | 0.054 | 0.002 | 0.043 | 0.000 | 0.005 | 0.003 |
 
-**总体响应 logistic**：`logit(P(Response=1)) = β₀ + βᵀx`，x 为上述 7 列。系数与 OR（bootstrap 95% CI）：
+以自然叫声相对 control 的最大绝对 anchor 差为例，tv 在 150 m 的状态 000 差值为 -0.564；各状态、各距离的差值见 `state_anchor_contrasts.csv`。这些概率由同一个 g=8 multinomial logistic 产生，稀疏状态的数值应作为方向性/情景化证据。
+
+## 总体 logistic 系数
+
+`logit(P(Response=1)) = β₀ + βᵀx`，完整系数、OR 和 expID bootstrap 区间：
 
 | 项 | 系数 | OR (95% CI) | 解释 |
 | --- | ---: | ---: | --- |
@@ -36,62 +56,86 @@
 | Distance_z | -0.126 | 0.882 (0.62–1.22) | Distance 每 +1 SD |
 | Npenguins_z | -0.535 | 0.586 (0.39–0.79) | Npenguins 每 +1 SD |
 
-**统一 multinomial logistic**：8 状态 y∈{000,…,111}，`P(y=k) ∝ exp(α_k + β_kᵀx)`，预测变量同上（含 Type、CallType、Context、Distance、Npenguins）。完整 8×8 系数见 `multinomial_coefficients.csv`。
+## 两部分延迟模型与正延迟预测区间
 
-**两部分延迟模型**（对 HeadsUp、Vocal、Approach 各一套）：
+对每个行为先拟合响应概率，再在 `YesNo=1` 且 `latency>0` 的样本上拟合 `log(latency)`；NA 和 0 不进入正延迟回归。正延迟观测中位数：HeadsUp=2.0s, Vocal=3.1s, Approach=8.0s。`latency_prediction_intervals.csv` 给出每个代表条件的正延迟点预测及 log-scale OLS 95% prediction interval 回变换后的秒数；`reported_latency` 仍按响应概率 0.5 门槛写“无响应”。
 
-1. 响应概率：`logit(P(行为=1)) = β₀ + βᵀx`；
-2. 正延迟：`log(latency) = γ₀ + γᵀx + ε`，仅使用该行为 YesNo=1 且 latency>0 的样本；NA 与 0 延迟不参与对数回归。
+| 条件 | 预测误差 | 均值 | SD |
+| --- | --- | ---: | ---: |
+| HeadsUp | log_rmse | 0.708 | 0.057 |
+| HeadsUp | log_mae | 0.605 | 0.047 |
+| HeadsUp | backtransformed_rmse | 1.977 | 0.530 |
+| HeadsUp | backtransformed_mae | 1.478 | 0.212 |
+| Vocal | log_rmse | 0.826 | 0.118 |
+| Vocal | log_mae | 0.688 | 0.087 |
+| Vocal | backtransformed_rmse | 4.808 | 3.329 |
+| Vocal | backtransformed_mae | 2.985 | 1.300 |
+| Approach | log_rmse | 0.729 | 0.263 |
+| Approach | log_mae | 0.623 | 0.264 |
+| Approach | backtransformed_rmse | 8.856 | 6.554 |
+| Approach | backtransformed_mae | 6.935 | 5.390 |
 
-## 代表性预测表（Npenguins=中位数，Context=after）
+| 行为 | n | rank | dof | log 残差 RMSE | log 残差偏度 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| HeadsUp | 59 | 8 | 51 | 0.592 | 0.047 |
+| Vocal | 81 | 8 | 73 | 0.760 | 0.322 |
+| Approach | 23 | 7 | 16 | 0.552 | -0.442 |
 
-| 叫声 | 距离(m) | P(抬头) | 抬头延迟 | P(发声) | 发声延迟 | P(靠近) | 靠近延迟 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| flat | 50 | 0.511 | 2.13 | 0.540 | 3.41 | 0.117 | 无响应 |
-| flat | 100 | 0.384 | 无响应 | 0.587 | 4.03 | 0.072 | 无响应 |
-| flat | 150 | 0.272 | 无响应 | 0.631 | 4.76 | 0.043 | 无响应 |
-| mod | 50 | 0.514 | 2.09 | 0.488 | 无响应 | 0.256 | 无响应 |
-| mod | 100 | 0.387 | 无响应 | 0.535 | 3.52 | 0.167 | 无响应 |
-| mod | 150 | 0.274 | 无响应 | 0.582 | 4.16 | 0.104 | 无响应 |
-| tv | 50 | 0.395 | 无响应 | 0.519 | 4.09 | 0.180 | 无响应 |
-| tv | 100 | 0.281 | 无响应 | 0.565 | 4.83 | 0.113 | 无响应 |
-| tv | 150 | 0.189 | 无响应 | 0.611 | 5.71 | 0.069 | 无响应 |
+Approach 的正延迟设计秩受 call-only 阳性样本限制；不可识别的单项参数不报告显著性。残差诊断仅描述全样本正延迟 OLS，不宣称替代混合模型或后验诊断。
 
-完整数值（含 control 参考与各概率）见 `tables/representative_predictions.csv`。代表性表固定 `Context=after`，因为题目只指定了群体规模中位数和三个距离。延迟列中“无响应”按预测响应概率 < 0.5 或该叫声×情境没有正延迟样本判定；**这不代表受试个体未感知声音刺激**，仅表示未观察到/未预测到可计数的行为响应。
+## 强度统计、起始延迟关系与代表性条件
 
-## 文件索引与作图指南
+强度模型不把事后强度作为事前输入。每项强度只在对应行为已发生且强度>0 的记录上拟合 `log(intensity)`；NA 与 0 分开计数。起始延迟关系为同一响应记录中完整 onset latency 与正强度的 Spearman 关联，不是因果效应。
 
-| 文件 | 内容 |
+| 行为 | 单位 | 正强度 n | 条件中位数 | 经验 95% 区间 | Spearman rho | 关系 n |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| HeadsUp | s | 68 | 19.00 | 6.35–60.00 | -0.081 | 68 |
+| Vocal | calls | 81 | 3.00 | 1.00–13.00 | -0.404 | 81 |
+| Approach | s | 23 | 32.00 | 16.65–60.00 | 0.336 | 23 |
+
+| 行为 | 条件强度验证误差 | 均值 | SD |
+| --- | --- | ---: | ---: |
+| HeadsUp | log_rmse | 0.593 | 0.085 |
+| HeadsUp | log_mae | 0.484 | 0.079 |
+| HeadsUp | backtransformed_rmse | 13.513 | 3.522 |
+| HeadsUp | backtransformed_mae | 10.470 | 2.899 |
+| Vocal | log_rmse | 0.772 | 0.130 |
+| Vocal | log_mae | 0.617 | 0.108 |
+| Vocal | backtransformed_rmse | 3.052 | 1.459 |
+| Vocal | backtransformed_mae | 2.119 | 0.874 |
+| Approach | log_rmse | 0.680 | 0.280 |
+| Approach | log_mae | 0.608 | 0.249 |
+| Approach | backtransformed_rmse | 31.720 | 25.222 |
+| Approach | backtransformed_mae | 26.575 | 19.291 |
+
+`representative_intensity_predictions.csv` 提供 after、Npenguins=8、Distance=50/100/150 m、flat/mod/tv/control 的条件强度预测、正强度预测区间、响应概率和“无响应”标签。强度数值均是“给定该行为响应”的条件预测；“无响应”不等于未感知声音刺激。
+
+## 原有与新增口径
+
+- 原有 `representative_predictions.csv` 字段保持兼容，继续报告三项行为概率与起始延迟；其延迟展示规则不改。
+- 新增 `state_anchors.csv`：统一 g=8 模型在固定代表条件下的八状态概率，字段固定为 `call_type,distance_m,state,probability`。
+- 新增 `state_anchor_contrasts.csv`、`paired_difference_ci.csv`：分别用于类型间组合概率差与配对 call−control 差区间。
+- 新增 `latency_prediction_intervals.csv`、`latency_residual_diagnostics.csv`：补充正延迟预测区间、按 expID 留出误差和残差诊断。
+- 新增 `intensity_summary.csv`、`intensity_coefficients.csv`、`intensity_model_metrics.csv`、`representative_intensity_predictions.csv`：补充三项强度的条件统计、可复现预测和分组验证。
+
+## 文件索引
+
+| 文件 | 用途 |
 | --- | --- |
-| `tables/data_summary.csv` | 样本规模、expID 配对、Npenguins/Distance 范围 |
-| `tables/response_rate.csv` | Type/CallType 分组响应率及 Wilson/bootstrap 95% CI |
-| `tables/paired_tests.csv` | McNemar 配对检验、Fisher 精确检验、CallType 卡方 |
-| `tables/logistic_overall_coefficients.csv` | 总体响应 logistic 系数、OR、bootstrap CI |
-| `tables/logistic_overall_metrics.csv` | 5 折 CV 的 AUC、balanced accuracy |
-| `tables/behavior_logistic_coefficients.csv` | HeadsUp/Vocal/Approach 响应概率 logistic 系数与 OR |
-| `tables/latency_coefficients.csv` | 三行为 log(延迟) OLS 系数、SE、t、p |
-| `tables/latency_model_summary.csv` | 各行为阳性数、正延迟样本数、观测中位/几何均值延迟、R² |
-| `tables/latency_missingness.csv` | 按行为和是否响应汇总 NA、0 与正延迟，NA 未被当作 0 |
-| `tables/latency_model_metrics.csv` | 三个行为响应概率部分的按 expID 分组交叉验证指标 |
-| `tables/state_distribution.csv` | 8 状态观测概率及 bootstrap 95% CI |
-| `tables/state_predicted_distribution.csv` | 8 状态观测 vs 模型预测概率（call/control） |
-| `tables/multinomial_coefficients.csv` | 8 状态 multinomial 系数矩阵 |
-| `tables/multinomial_metrics.csv` | multinomial 样本内 accuracy 与 log-loss |
-| `tables/representative_predictions.csv` | 代表性条件预测表（含概率、延迟） |
-
-| 文件 | 横纵轴 | 推荐图表 |
-| --- | --- | --- |
-| `plot_data/response_rate.csv` | 横轴 CallType，纵轴响应率 | 带误差棒柱状图 |
-| `plot_data/state_distribution.csv` | 横轴 8 状态，纵轴概率 | 分组柱状图（call/control） |
-| `plot_data/response_prob_distance.csv` | 横轴距离，纵轴响应概率 | 折线图 |
-| `plot_data/latency_distance.csv` | 横轴距离，纵轴延迟 | 分面折线图 |
-
-## 局部异常与敏感性规律
-
-- Approach 响应率极低（call 内 n=23/139），其 logistic 与延迟系数 SE 大，预测在 50–150 m 区间多数为“无响应”。
-- HeadsUp 存在 9 例 latency=0 的即时响应，未进入 log(latency) 回归。
-- control 在三种距离下均未出现靠近行为，因此 8 状态中任何含 Approach 的状态在 control 组观测概率为 0。
+| `tables/state_anchors.csv` | Q4/Q3 共同使用的 g=8 条件状态概率接口 |
+| `tables/state_anchor_contrasts.csv` | flat/mod/tv 相对 control 的逐状态概率差 |
+| `tables/paired_difference_ci.csv` | expID 配对 call−control bootstrap 95% CI |
+| `tables/latency_prediction_intervals.csv` | 正延迟点预测与 95% prediction interval |
+| `tables/latency_residual_diagnostics.csv` | 正延迟 log OLS 残差诊断 |
+| `tables/intensity_summary.csv` | 三项强度的条件分布与 onset 关联 |
+| `tables/intensity_coefficients.csv` | 条件强度 log OLS 系数；不可识别项保留 NA |
+| `tables/intensity_model_metrics.csv` | 条件强度按 expID 分组留出误差 |
+| `tables/representative_intensity_predictions.csv` | 代表条件强度点预测、区间及“无响应”标签 |
+| `tables/representative_predictions.csv` | 原有兼容的响应概率/起始延迟表 |
+| `tables/multinomial_coefficients.csv` | g=8 统一 multinomial 系数 |
+| `tables/multinomial_metrics.csv` | g=8 accuracy/log-loss |
+| `figures/*.png` 与 `plot_data/*.csv` | 已有 Q3 图件及逐点坐标 |
 
 ### 边界条件与局限性
 
-logistic 采用汇聚样本（pooled）估计，expID 的配对仅在系数 bootstrap 与 McNemar 检验中显式处理，未拟合 expID 随机效应的混合模型，因此系数 SE 可能低估组内相关性。multinomial 的 仅靠近/抬头+靠近/发声+靠近 状态样本极少（n≤5），其系数不可靠。代表性预测固定 Context=after、Npenguins=中位数，且延迟按预测响应概率 0.5 阈值给出，不同 Context 与群体规模会改变绝对值。延迟模型假设 log(latency) 服从线性正态，未做残差诊断扩展。
+总体和行为 logistic 是 pooled 模型，未估计 expID 随机截距；multinomial 稀疏状态的系数与 anchor 概率不适合当作稳定显著性证据。正延迟区间是 log-OLS 的条件 prediction interval，不含“是否响应”的不确定性，也没有把回变换偏差校正成总体均值。强度与 onset 的相关性受响应筛选、样本量和观测机制影响；不可识别的参数不作显著性推断。

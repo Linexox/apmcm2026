@@ -289,13 +289,34 @@ def make_distribution_plot(X: np.ndarray, y: np.ndarray, out_dir: Path) -> None:
 def pca_analysis(X: np.ndarray, y: np.ndarray, out_dir: Path) -> None:
     imputed = SimpleImputer(strategy="median").fit_transform(X)
     scaled = StandardScaler().fit_transform(imputed)
-    coords = PCA(n_components=2, random_state=SEED).fit_transform(scaled)
+    model = PCA(n_components=2, random_state=SEED)
+    coords = model.fit_transform(scaled)
     rows = [
         {"sample_id": i + 1, "call_type": str(y[i]), "PC1": float(coords[i, 0]), "PC2": float(coords[i, 1])}
         for i in range(coords.shape[0])
     ]
     _write_csv(out_dir / "tables" / "pca_scores.csv", ["sample_id", "call_type", "PC1", "PC2"], rows)
     _write_csv(out_dir / "plot_data" / "pca_scatter.csv", ["sample_id", "call_type", "PC1", "PC2"], rows)
+    loadings = np.asarray(model.components_, dtype=float)
+    _write_csv(
+        out_dir / "tables" / "pca_loadings.csv",
+        ["component", "feature", "loading"],
+        [
+            {"component": f"PC{axis}", "feature": feature, "loading": float(loadings[axis - 1, feature_index])}
+            for axis in (1, 2)
+            for feature_index, feature in enumerate(FEATURES)
+        ],
+    )
+    explained = np.asarray(model.explained_variance_ratio_, dtype=float)
+    cumulative = np.cumsum(explained)
+    _write_csv(
+        out_dir / "tables" / "pca_explained_variance.csv",
+        ["component", "explained_variance_ratio", "cumulative_variance_ratio"],
+        [
+            {"component": f"PC{axis}", "explained_variance_ratio": float(explained[axis - 1]), "cumulative_variance_ratio": float(cumulative[axis - 1])}
+            for axis in (1, 2)
+        ],
+    )
     fig, ax = plt.subplots(figsize=(8, 6))
     for label in CALL_TYPES:
         group = coords[y == label]
@@ -457,6 +478,86 @@ def classifier_analysis(X: np.ndarray, y: np.ndarray, out_dir: Path) -> tuple[li
     return metric_rows, ranking_rows, matrices
 
 
+def ablation_analysis(X: np.ndarray, y: np.ndarray, out_dir: Path) -> tuple[list[dict], list[dict]]:
+    splitter = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
+    splits = list(splitter.split(X, y))
+    drop_features = ("F02", "PulseRate")
+    feature_sets = {
+        "all_8_features": FEATURES,
+        "no_F02_PulseRate": tuple(feature for feature in FEATURES if feature not in drop_features),
+    }
+    fold_assignment: dict[int, int] = {}
+    for fold, (_, test) in enumerate(splits, start=1):
+        for sample_index in test:
+            fold_assignment[int(sample_index)] = fold
+    _write_csv(
+        out_dir / "tables" / "sample_fold_assignment.csv",
+        ["sample_id", "call_type", "fold"],
+        [
+            {"sample_id": i + 1, "call_type": str(y[i]), "fold": fold_assignment[int(i)]}
+            for i in range(X.shape[0])
+        ],
+    )
+    fold_rows: list[dict] = []
+    for set_name, features in feature_sets.items():
+        columns = [FEATURES.index(feature) for feature in features]
+        X_sub = X[:, columns]
+        for fold, (train, test) in enumerate(splits, start=1):
+            pipeline = _model_pipeline("random_forest")
+            pipeline.fit(X_sub[train], y[train])
+            pred = pipeline.predict(X_sub[test])
+            f1 = float(f1_score(y[test], pred, labels=CALL_TYPES, average="macro"))
+            bal = float(balanced_accuracy_score(y[test], pred))
+            auc_reason = ""
+            try:
+                proba = pipeline.predict_proba(X_sub[test])
+                auc = float(roc_auc_score(y[test], proba, labels=CALL_TYPES, multi_class="ovr"))
+            except Exception as exc:
+                auc = float("nan")
+                auc_reason = f"multiclass ROC-AUC unavailable: {exc}"
+            fold_rows.append(
+                {
+                    "feature_set": set_name,
+                    "n_features": int(X_sub.shape[1]),
+                    "fold": fold,
+                    "macro_f1": f1,
+                    "balanced_accuracy": bal,
+                    "multiclass_roc_auc_ovr": auc,
+                    "roc_auc_reason": auc_reason,
+                }
+            )
+    _write_csv(
+        out_dir / "tables" / "ablation_fold_metrics.csv",
+        ["feature_set", "n_features", "fold", "macro_f1", "balanced_accuracy", "multiclass_roc_auc_ovr", "roc_auc_reason"],
+        fold_rows,
+    )
+    summary_rows: list[dict] = []
+    for set_name in feature_sets:
+        subset = [row for row in fold_rows if row["feature_set"] == set_name]
+        for metric in ("macro_f1", "balanced_accuracy", "multiclass_roc_auc_ovr"):
+            values = np.array([float(row[metric]) for row in subset if math.isfinite(float(row[metric]))], dtype=float)
+            summary_rows.append(
+                {
+                    "feature_set": set_name,
+                    "metric": metric,
+                    "mean": _safe_mean(values),
+                    "std": _safe_std(values),
+                    "n_folds": int(values.size),
+                }
+            )
+    _write_csv(
+        out_dir / "tables" / "ablation_summary.csv",
+        ["feature_set", "metric", "mean", "std", "n_folds"],
+        summary_rows,
+    )
+    _write_csv(
+        out_dir / "plot_data" / "ablation_metrics.csv",
+        ["feature_set", "metric", "mean", "std", "n_folds"],
+        summary_rows,
+    )
+    return fold_rows, summary_rows
+
+
 def propagation_summary(root: Path, out_dir: Path) -> tuple[list[dict], list[dict]]:
     paths = raw_data_paths(root)
     all_rows: list[dict] = []
@@ -548,7 +649,7 @@ def write_inventory(root: Path, X: np.ndarray, y: np.ndarray, out_dir: Path, pro
     _write_csv(out_dir / "tables" / "data_inventory.csv", ["dataset", "n_rows", "n_columns", "detail"], rows)
 
 
-def write_delivery(out_dir: Path, X: np.ndarray, y: np.ndarray, stats_rows: list[dict], kw_rows: list[dict], metric_rows: list[dict], ranking_rows: list[dict], propagation_rows: list[dict], playback_rows: list[dict]) -> None:
+def write_delivery(out_dir: Path, X: np.ndarray, y: np.ndarray, stats_rows: list[dict], kw_rows: list[dict], metric_rows: list[dict], ranking_rows: list[dict], propagation_rows: list[dict], playback_rows: list[dict], ablation_summary_rows: list[dict]) -> None:
     summary = defaultdict(dict)
     for row in metric_rows:
         summary[row["model"]].setdefault("macro_f1", []).append(row["macro_f1"])
@@ -558,6 +659,10 @@ def write_delivery(out_dir: Path, X: np.ndarray, y: np.ndarray, stats_rows: list
     model_scores = {model: float(np.mean(values["macro_f1"])) for model, values in summary.items()}
     best_model = max(model_scores, key=model_scores.get)
     best_f1 = model_scores[best_model]
+    ablation_f1 = {row["feature_set"]: float(row["mean"]) for row in ablation_summary_rows if row["metric"] == "macro_f1"}
+    ablation_f1_all = ablation_f1.get("all_8_features", float("nan"))
+    ablation_f1_drop = ablation_f1.get("no_F02_PulseRate", float("nan"))
+    ablation_delta = ablation_f1_drop - ablation_f1_all
     class_counts = Counter(y)
     top_features = [row["feature"] for row in ranking_rows if row["model"] == best_model and int(row["rank"]) <= 3]
     p_values = [float(row["p_value"]) for row in kw_rows if math.isfinite(float(row["p_value"]))]
@@ -577,6 +682,7 @@ def write_delivery(out_dir: Path, X: np.ndarray, y: np.ndarray, stats_rows: list
         f"- **结构性缺失**：F02 在 flat（缺失 n=44）与 mod（缺失 n=40）两组全缺，tv 有效 n=24；PulseRate 在 flat 全缺（n=44），mod/tv 分别缺失 6/4 条。脚本在每个训练折内用中位数填补，未将缺失值写回 raw。",
         f"- **非参数证据**：Kruskal–Wallis 对 8 个指标逐项检验，最小 p 值为 {_fmt(min(p_values), 6)}；Dunn 采用三组内 Bonferroni 校正，Mann–Whitney 采用全局 24 次比较 Bonferroni 校正并报告 rank-biserial。",
         f"- **分类器**：5-fold Stratified K-Fold 中 {best_model} 的平均 Macro-F1={best_f1:.3f}，其前三个特征为 {', '.join(top_features)}。",
+        f"- **公平消融（相同折）**：RF 全 8 特征平均 Macro-F1={ablation_f1_all:.3f}，同时去除 F02 与 PulseRate 后为 {ablation_f1_drop:.3f}，变化 {ablation_delta:+.3f}；两方案共用同一 `StratifiedKFold(5, shuffle, seed=2026)` 划分，逐样本折号见 `tables/sample_fold_assignment.csv`，逐折指标见 `tables/ablation_fold_metrics.csv`。",
         f"- **回放承上启下**：自然 call 的总体 ResponseYesNo 率为 {natural_response:.3f}（n={natural_n}），control 为 {control_response:.3f}（n={control_n}），仅作 Q1 证据摘要。",
         "",
         "## 最终模型与统计口径",
@@ -597,9 +703,14 @@ def write_delivery(out_dir: Path, X: np.ndarray, y: np.ndarray, stats_rows: list
         "| `tables/dunn_posthoc_bonferroni.csv` | 类别对、原始和校正 p 值 | 两两比较表 |",
         "| `tables/mann_whitney_rank_biserial.csv` | U、校正 p 值、rank-biserial | 效应量表 |",
         "| `tables/classifier_summary.csv` | 模型×指标的 5 折均值和标准差 | 分组误差棒 |",
+        "| `tables/ablation_fold_metrics.csv` | RF 全8特征 vs 去除F02/PulseRate 的逐折 Macro-F1/balanced-accuracy/ROC-AUC | 分组误差棒 |",
+        "| `tables/ablation_summary.csv` | 两特征集的 5 折均值与标准差 | 对比表 |",
+        "| `tables/sample_fold_assignment.csv` | 逐样本验证折号(1–5)与类别 | 折号分布 |",
         "| `tables/confusion_matrix.csv` | 实际类别×预测类别计数 | 混淆矩阵热图 |",
         "| `tables/feature_ranking.csv` | 各模型跨折特征重要性/系数排序 | 横向条形图 |",
         "| `tables/pca_scores.csv` | 样本 PC1、PC2 坐标 | PCA 二维散点 |",
+        "| `tables/pca_loadings.csv` | PC1、PC2 各特征载荷（主成分系数） | 载荷条形图/双标图 |",
+        "| `tables/pca_explained_variance.csv` | PC1、PC2 解释方差比例与累计比例 | 方差比例表 |",
         "| `tables/propagation_summary.csv` | Data03–11 各类型/指标传播相关性摘要 | 距离-相关性折线 |",
         "| `tables/playback_response_summary.csv` | Data02 自然 call/control 的反应率和延迟中位数 | 分组柱图 |",
         "| `plot_data/*.csv` | 每张图的完整坐标数据 | Origin/Python 重绘 |",
@@ -609,6 +720,13 @@ def write_delivery(out_dir: Path, X: np.ndarray, y: np.ndarray, stats_rows: list
         "- F02 与 PulseRate 在部分类别存在结构性缺失，描述统计中的 `missing_n` 与 `structural_missing` 记录了这一点。",
         "- 传播相关性数据在距离列上保留全部原始重复，图中使用每个距离的均值，便于观察三种指标的远距离下降。",
         "- 分类器指标来自 5 个折次，`std` 可直接用于误差棒。ROC-AUC 若某折无法稳定估计，`classifier_fold_metrics.csv` 的 `roc_auc_reason` 保存原因。",
+        "",
+        "## 缺失模式混淆风险",
+        "",
+        "- **F02 与类别完全混淆**：F02 在 flat（n=44，缺失 100%）与 mod（n=40，缺失 100%）整组缺失，仅 tv（n=24）有观测。因此“F02 是否有值”与 CallType 完全共线：有 F02 ⟺ tv，无 F02 ⟺ flat/mod。",
+        "- **PulseRate 近似混淆**：PulseRate 在 flat（n=44，缺失 100%）整组缺失，mod/tv 分别缺失 6/4 条，缺失模式与类别强相关。",
+        "- **折内中位数填补的后果**：训练折内 F02 仅 tv 样本携带数值，flat/mod 被填补为该折 tv 的 F02 中位数这一常数，使 F02 退化为“tv vs 常数”的二值信号，可轻易分离 tv 与 {flat, mod}。该分离反映测量协议（flat/mod 未测 F02）而非真实声学差异。",
+        "- **消融边界**：全 8 特征模型里 F02/PulseRate 的贡献被类别条件缺失污染，不能据此断言二者具有物理可分性；同时去除 F02 与 PulseRate 是联合消融，只给出“无这两个特征”的下界，无法区分二者各自贡献。特征重要性排序中 F02/PulseRate 的高排名须按此混淆风险解读。",
         "",
         "### 边界条件与局限性",
         "",
@@ -637,10 +755,11 @@ def main() -> None:
     make_distribution_plot(X, y, out_dir)
     pca_analysis(X, y, out_dir)
     metric_rows, ranking_rows, _ = classifier_analysis(X, y, out_dir)
+    _, ablation_summary_rows = ablation_analysis(X, y, out_dir)
     propagation_rows, propagation_long = propagation_summary(root, out_dir)
     playback_rows = playback_summary(root, out_dir)
     write_inventory(root, X, y, out_dir, propagation_long, playback_rows)
-    write_delivery(out_dir, X, y, stats_rows, kw_rows, metric_rows, ranking_rows, propagation_rows, playback_rows)
+    write_delivery(out_dir, X, y, stats_rows, kw_rows, metric_rows, ranking_rows, propagation_rows, playback_rows, ablation_summary_rows)
     print(f"Q1 complete: n_acoustics={X.shape[0]}, n_features={X.shape[1]}, outputs={out_dir}")
 
 

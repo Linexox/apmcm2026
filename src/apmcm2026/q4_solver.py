@@ -26,6 +26,21 @@ except ModuleNotFoundError as exc:
         ".venv/bin/python -m apmcm2026.q4_solver`."
     ) from exc
 
+from .io_utils import raw_data_paths, read_playbacks
+
+STATES = ("000", "001", "010", "011", "100", "101", "110", "111")
+MULTINOMIAL_FEATURES = (
+    "Context_commuting",
+    "Context_searching",
+    "Type_call",
+    "CallType_flat",
+    "CallType_mod",
+    "Distance_z",
+    "Npenguins_z",
+)
+BEHAVIOR_MODELS = ("joint_softmax", "overall_proxy")
+STATE_ANCHOR_DISTANCES = (50.0, 100.0, 150.0)
+
 
 CALL_TYPES = ("flat", "mod", "tv")
 CONTEXTS = ("after", "commuting", "searching")
@@ -157,6 +172,103 @@ def response_probability(
     return _clip01(float(response_ratio) * _expit(log_odds))
 
 
+def _q3_feature_vector(
+    call_type: str,
+    distance_m: float,
+    group_size: float,
+    context: str,
+    q3_standardization: tuple[np.ndarray, np.ndarray],
+) -> np.ndarray:
+    mean, std = q3_standardization
+    return np.asarray(
+        [
+            1.0,
+            1.0 if context == "commuting" else 0.0,
+            1.0 if context == "searching" else 0.0,
+            1.0,
+            1.0 if call_type == "flat" else 0.0,
+            1.0 if call_type == "mod" else 0.0,
+            (float(distance_m) - mean[0]) / std[0],
+            (float(group_size) - mean[1]) / std[1],
+        ],
+        dtype=float,
+    )
+
+
+def joint_state_probabilities(
+    call_type: str,
+    distance_m: float,
+    group_size: float,
+    context: str,
+    state_coefficients: Mapping[str, Sequence[float]],
+    q3_standardization: tuple[np.ndarray, np.ndarray],
+) -> dict[str, float]:
+    """Reproduce Q3's eight-state multinomial softmax at a new condition."""
+    x = _q3_feature_vector(call_type, distance_m, group_size, context, q3_standardization)
+    logits = np.asarray(
+        [np.dot(np.asarray(state_coefficients[state], dtype=float), x) for state in STATES],
+        dtype=float,
+    )
+    logits -= float(np.max(logits))
+    probabilities = np.exp(logits)
+    probabilities /= float(np.sum(probabilities))
+    return {state: float(probabilities[i]) for i, state in enumerate(STATES)}
+
+
+def joint_response_probability(
+    call_type: str,
+    group_size: float,
+    distance_m: float,
+    context: str,
+    response_ratio: float,
+    state_coefficients: Mapping[str, Sequence[float]],
+    q3_standardization: tuple[np.ndarray, np.ndarray],
+) -> float:
+    """Return B_joint = r * (1 - P(state=000)) from Q3's softmax."""
+    state_probabilities = joint_state_probabilities(
+        call_type,
+        distance_m,
+        group_size,
+        context,
+        state_coefficients,
+        q3_standardization,
+    )
+    return _clip01(float(response_ratio) * (1.0 - state_probabilities["000"]))
+
+
+def _behavior_probability(
+    behavior_model: str,
+    call_type: str,
+    group_size: float,
+    distance_m: float,
+    context: str,
+    response_ratio: float,
+    response_models: Mapping[str, Sequence[float]],
+    context_coefficients: Mapping[str, float],
+    state_coefficients: Mapping[str, Sequence[float]] | None,
+    q3_standardization: tuple[np.ndarray, np.ndarray] | None,
+) -> float:
+    if behavior_model == "joint_softmax":
+        return joint_response_probability(
+            call_type,
+            group_size,
+            distance_m,
+            context,
+            response_ratio,
+            state_coefficients or {},
+            q3_standardization or (np.zeros(2), np.ones(2)),
+        )
+    return response_probability(
+        call_type,
+        group_size,
+        distance_m,
+        context,
+        response_ratio,
+        response_models,
+        context_coefficients,
+    )
+
+
 def _radius_score(
     call_type: str,
     distance_m: float,
@@ -171,9 +283,13 @@ def _radius_score(
     response_models: Mapping[str, Sequence[float]],
     context_coefficients: Mapping[str, float],
     context_reliability: Mapping[str, float],
+    behavior_model: str,
+    state_coefficients: Mapping[str, Sequence[float]] | None,
+    q3_standardization: tuple[np.ndarray, np.ndarray] | None,
 ) -> tuple[float, float, float, float]:
     fidelity = fidelity_value(call_type, distance_m, fidelity_params, fidelity_decline)
-    response = response_probability(
+    response = _behavior_probability(
+        behavior_model,
         call_type,
         group_size,
         distance_m,
@@ -181,6 +297,8 @@ def _radius_score(
         response_ratio,
         response_models,
         context_coefficients,
+        state_coefficients,
+        q3_standardization,
     )
     context_value = float(context_reliability[context])
     index = geometric_index(fidelity, response, context_value, weights)
@@ -189,14 +307,16 @@ def _radius_score(
 
 
 def _largest_passing_radius(score_function) -> float:
-    low = DISTANCE_MIN_M
-    high = DISTANCE_MAX_M
-    low_score = float(score_function(low))
-    high_score = float(score_function(high))
-    if low_score < 0.0:
+    grid = np.geomspace(DISTANCE_MIN_M, DISTANCE_MAX_M, 4097)
+    scores = np.asarray([float(score_function(distance_m)) for distance_m in grid])
+    passing = np.flatnonzero(scores >= 0.0)
+    if len(passing) == 0:
         return 0.0
-    if high_score >= 0.0:
-        return high
+    last = int(passing[-1])
+    if last == len(grid) - 1:
+        return float(grid[-1])
+    low = float(grid[last])
+    high = float(grid[last + 1])
     for _ in range(80):
         middle = (low + high) / 2.0
         if float(score_function(middle)) >= 0.0:
@@ -218,6 +338,9 @@ def effective_radius(
     fidelity_params: Mapping[str, Sequence[float]] = DEFAULT_FIDELITY_PARAMS,
     response_models: Mapping[str, Sequence[float]] | None = None,
     context_coefficients: Mapping[str, float] = DEFAULT_CONTEXT_COEFFICIENTS,
+    behavior_model: str = "joint_softmax",
+    state_coefficients: Mapping[str, Sequence[float]] | None = None,
+    q3_standardization: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> dict[str, float | str]:
     """Find the largest radius satisfying both independent Q2/Q4 gates."""
     models = response_models or _default_response_models()
@@ -238,6 +361,9 @@ def effective_radius(
             models,
             context_coefficients,
             reliability,
+            behavior_model,
+            state_coefficients,
+            q3_standardization,
         )
         return fidelity, response, index
 
@@ -282,6 +408,36 @@ def _write_csv(path: Path, fields: Sequence[str], rows: Iterable[Mapping[str, ob
         writer = csv.DictWriter(handle, fieldnames=list(fields))
         writer.writeheader()
         writer.writerows(rows)
+
+
+def _load_q3_standardization(root: Path) -> tuple[np.ndarray, np.ndarray]:
+    table = read_playbacks(raw_data_paths(root).playbacks)
+    continuous = np.asarray(
+        [
+            [float(row["Distance"]), float(row["Npenguins"])]
+            for row in table.rows
+        ],
+        dtype=float,
+    )
+    mean = continuous.mean(axis=0)
+    std = continuous.std(axis=0, ddof=1)
+    std = np.where(std == 0.0, 1.0, std)
+    return mean, std
+
+
+def _load_multinomial_coefficients(q3_tables: Path) -> dict[str, np.ndarray]:
+    rows = _read_csv(q3_tables / "multinomial_coefficients.csv")
+    terms = ("Intercept", *MULTINOMIAL_FEATURES)
+    return {
+        state: np.asarray(
+            [
+                float(next(row["coefficient"] for row in rows if row["state"] == state and row["term"] == term))
+                for term in terms
+            ],
+            dtype=float,
+        )
+        for state in STATES
+    }
 
 
 def _load_inputs(root: Path) -> dict[str, object]:
@@ -336,6 +492,8 @@ def _load_inputs(root: Path) -> dict[str, object]:
         for call_type in CALL_TYPES
     }
 
+    q3_standardization = _load_q3_standardization(root)
+    state_coefficients = _load_multinomial_coefficients(q3_tables)
     summary_rows = _read_csv(q3_tables / "data_summary.csv")
     summary = {row["metric"]: row["value"] for row in summary_rows}
     return {
@@ -345,6 +503,8 @@ def _load_inputs(root: Path) -> dict[str, object]:
         "context_reliability": _context_factors(context_coefficients),
         "response_anchors": response_anchors,
         "response_models": response_models,
+        "state_coefficients": state_coefficients,
+        "q3_standardization": q3_standardization,
         "npenguins_median": float(summary["npenguins_median"]),
         "q3_distance_min": float(summary["distance_min"]),
         "q3_distance_max": float(summary["distance_max"]),
@@ -352,6 +512,7 @@ def _load_inputs(root: Path) -> dict[str, object]:
 
 
 def _scenario_row(
+    behavior_model: str,
     call_type: str,
     scenario: str,
     threshold: float,
@@ -374,8 +535,12 @@ def _scenario_row(
         fidelity_params=inputs["fidelity_params"],
         response_models=inputs["response_models"],
         context_coefficients=inputs["context_coefficients"],
+        behavior_model=behavior_model,
+        state_coefficients=inputs["state_coefficients"],
+        q3_standardization=inputs["q3_standardization"],
     )
     return {
+        "model": behavior_model,
         "scenario": scenario,
         "call_type": call_type,
         "npenguins": group_size,
@@ -392,15 +557,16 @@ def _scenario_row(
 
 
 def _rank_rows(rows: Sequence[Mapping[str, object]], analysis: str, factor: str) -> list[dict[str, object]]:
-    grouped: dict[str, list[Mapping[str, object]]] = {}
+    grouped: dict[tuple[str, str], list[Mapping[str, object]]] = {}
     for row in rows:
-        grouped.setdefault(str(row["scenario"]), []).append(row)
+        grouped.setdefault((str(row["model"]), str(row["scenario"])), []).append(row)
     output: list[dict[str, object]] = []
-    for scenario, scenario_rows in grouped.items():
+    for (model, scenario), scenario_rows in grouped.items():
         ordered = sorted(scenario_rows, key=lambda row: (-float(row["radius_m"]), str(row["call_type"])))
         for rank, row in enumerate(ordered, 1):
             output.append(
                 {
+                    "model": model,
                     "analysis": analysis,
                     "factor": factor,
                     "scenario": scenario,
@@ -416,91 +582,60 @@ def _build_tables(root: Path, inputs: Mapping[str, object]) -> dict[str, list[di
     tables = root / "outputs" / "q4" / "tables"
     group_size = float(inputs["npenguins_median"])
     context = "after"
-    critic_weights = tuple(inputs["critic_weights"])
 
-    typical_rows = [
-        _scenario_row(
-            call_type,
-            "baseline",
-            0.5,
-            0.0,
-            1.0,
-            group_size,
-            context,
-            DEFAULT_WEIGHTS,
-            inputs,
-        )
-        for call_type in CALL_TYPES
-    ]
-    _write_csv(tables / "typical_radii.csv", list(typical_rows[0]), typical_rows)
-
-    ratio_rows = [
-        _scenario_row(
-            call_type,
-            f"r={ratio:.2f}",
-            0.5,
-            0.0,
-            ratio,
-            group_size,
-            context,
-            DEFAULT_WEIGHTS,
-            inputs,
-        )
-        for ratio in RESPONSE_RATIO_LEVELS
-        for call_type in CALL_TYPES
-    ]
-    _write_csv(tables / "response_ratio_sensitivity.csv", list(ratio_rows[0]), ratio_rows)
-
-    threshold_rows = [
-        _scenario_row(
-            call_type,
-            f"theta_F={threshold:.1f}",
-            threshold,
-            0.0,
-            1.0,
-            group_size,
-            context,
-            DEFAULT_WEIGHTS,
-            inputs,
-        )
-        for threshold in FIDELITY_THRESHOLDS
-        for call_type in CALL_TYPES
-    ]
-    _write_csv(tables / "threshold_sensitivity.csv", list(threshold_rows[0]), threshold_rows)
-
-    noise_rows = [
-        _scenario_row(
-            call_type,
-            f"decline={decline:.0%}",
-            0.5,
-            decline,
-            1.0,
-            group_size,
-            context,
-            DEFAULT_WEIGHTS,
-            inputs,
-        )
-        for decline in NOISE_DECLINES
-        for call_type in CALL_TYPES
-    ]
-    _write_csv(tables / "noise_sensitivity.csv", list(noise_rows[0]), noise_rows)
-
-    weight_rows: list[dict[str, object]] = []
-    for scenario, weights in WEIGHT_SCENARIOS.items():
-        weight_rows.extend(
+    def scenario_rows(
+        scenario: str,
+        threshold: float,
+        decline: float,
+        ratio: float,
+        weights: Sequence[float],
+    ) -> list[dict[str, object]]:
+        return [
             _scenario_row(
+                behavior_model,
                 call_type,
-                f"weights={scenario}",
-                0.5,
-                0.0,
-                1.0,
+                scenario,
+                threshold,
+                decline,
+                ratio,
                 group_size,
                 context,
                 weights,
                 inputs,
             )
+            for behavior_model in BEHAVIOR_MODELS
             for call_type in CALL_TYPES
-        )
+        ]
+
+    typical_rows = scenario_rows("baseline", 0.5, 0.0, 1.0, DEFAULT_WEIGHTS)
+    _write_csv(tables / "typical_radii.csv", list(typical_rows[0]), typical_rows)
+
+    ratio_rows = [
+        row
+        for ratio in RESPONSE_RATIO_LEVELS
+        for row in scenario_rows(f"r={ratio:.2f}", 0.5, 0.0, ratio, DEFAULT_WEIGHTS)
+    ]
+    _write_csv(tables / "response_ratio_sensitivity.csv", list(ratio_rows[0]), ratio_rows)
+
+    threshold_rows = [
+        row
+        for threshold in FIDELITY_THRESHOLDS
+        for row in scenario_rows(f"theta_F={threshold:.1f}", threshold, 0.0, 1.0, DEFAULT_WEIGHTS)
+    ]
+    _write_csv(tables / "threshold_sensitivity.csv", list(threshold_rows[0]), threshold_rows)
+
+    noise_rows = [
+        row
+        for decline in NOISE_DECLINES
+        for row in scenario_rows(f"decline={decline:.0%}", 0.5, decline, 1.0, DEFAULT_WEIGHTS)
+    ]
+    _write_csv(tables / "noise_sensitivity.csv", list(noise_rows[0]), noise_rows)
+
+    weight_rows = [
+        row
+        for scenario, weights in WEIGHT_SCENARIOS.items()
+        for row in scenario_rows(f"weights={scenario}", 0.5, 0.0, 1.0, weights)
+    ]
     _write_csv(tables / "weight_sensitivity.csv", list(weight_rows[0]), weight_rows)
 
     ranking_rows = (
@@ -510,11 +645,12 @@ def _build_tables(root: Path, inputs: Mapping[str, object]) -> dict[str, list[di
     )
     _write_csv(
         tables / "ranking_stability.csv",
-        ["analysis", "factor", "scenario", "call_type", "rank", "radius_m"],
+        ["model", "analysis", "factor", "scenario", "call_type", "rank", "radius_m"],
         ranking_rows,
     )
 
-    model_rows: list[dict[str, object]] = []
+    mean, std = inputs["q3_standardization"]
+    model_rows = []
     for call_type in CALL_TYPES:
         a, b = inputs["fidelity_params"][call_type]
         intercept, slope = inputs["response_models"][call_type]
@@ -524,32 +660,104 @@ def _build_tables(root: Path, inputs: Mapping[str, object]) -> dict[str, list[di
                 "fidelity_model": "log_linear",
                 "fidelity_a_at_4m": a,
                 "fidelity_b": b,
-                "response_model": "logit-linear fit to Q3 representative predictions",
-                "response_logit_intercept": intercept,
-                "response_logit_distance_slope": slope,
+                "proxy_response_model": "logit-linear fit to Q3 representative overall predictions",
+                "proxy_logit_intercept": intercept,
+                "proxy_logit_distance_slope": slope,
+                "joint_response_model": "Q3 eight-state softmax; B_joint=r*(1-P000)",
+                "q3_standardization_distance_mean": mean[0],
+                "q3_standardization_distance_sd": std[0],
+                "q3_standardization_group_mean": mean[1],
+                "q3_standardization_group_sd": std[1],
+                "q3_feature_order": "Context_commuting;Context_searching;Type_call;CallType_flat;CallType_mod;Distance_z;Npenguins_z",
                 "q3_anchor_distances_m": "50;100;150",
                 "q3_distance_domain_m": f"{inputs['q3_distance_min']:.1f};{inputs['q3_distance_max']:.1f}",
                 "q2_distance_domain_m": "4;256",
             }
         )
-    _write_csv(
-        tables / "model_inputs.csv",
-        list(model_rows[0]),
-        model_rows,
-    )
+    _write_csv(tables / "model_inputs.csv", list(model_rows[0]), model_rows)
+
+    coefficient_rows = []
+    for state in STATES:
+        coefficients = inputs["state_coefficients"][state]
+        for term, coefficient in zip(("Intercept", *MULTINOMIAL_FEATURES), coefficients):
+            coefficient_rows.append({"state": state, "term": term, "coefficient": coefficient})
+    _write_csv(tables / "state_coefficients_used.csv", ["state", "term", "coefficient"], coefficient_rows)
 
     context_rows = [
         {
-            "context": context,
-            "q3_context_logit_effect": inputs["context_coefficients"][context],
-            "normalized_context_reliability": inputs["context_reliability"][context],
-            "interpretation": "Q3 context effect normalized by maximum observed context odds",
+            "context": context_name,
+            "q3_context_logit_effect": inputs["context_coefficients"][context_name],
+            "normalized_context_reliability": inputs["context_reliability"][context_name],
+            "interpretation": "Q3 overall-response context effect normalized by maximum observed context odds",
         }
-        for context in CONTEXTS
+        for context_name in CONTEXTS
     ]
     _write_csv(tables / "context_factors.csv", list(context_rows[0]), context_rows)
 
-    anchor_rows: list[dict[str, object]] = []
+    state_anchor_rows = []
+    comparison_rows = []
+    for call_type in CALL_TYPES:
+        for distance in STATE_ANCHOR_DISTANCES:
+            state_probabilities = joint_state_probabilities(
+                call_type,
+                distance,
+                group_size,
+                context,
+                inputs["state_coefficients"],
+                inputs["q3_standardization"],
+            )
+            for state in STATES:
+                state_anchor_rows.append(
+                    {
+                        "call_type": call_type,
+                        "distance_m": int(distance),
+                        "state": state,
+                        "probability": state_probabilities[state],
+                    }
+                )
+            for ratio in RESPONSE_RATIO_LEVELS:
+                comparison_rows.extend(
+                    (
+                        {
+                            "model": "joint_softmax",
+                            "call_type": call_type,
+                            "distance_m": int(distance),
+                            "context": context,
+                            "npenguins": group_size,
+                            "response_ratio": ratio,
+                            "response_probability": ratio * (1.0 - state_probabilities["000"]),
+                            "p000": state_probabilities["000"],
+                            "source": "Q3 multinomial_coefficients.csv + exact raw-data standardization",
+                        },
+                        {
+                            "model": "overall_proxy",
+                            "call_type": call_type,
+                            "distance_m": int(distance),
+                            "context": context,
+                            "npenguins": group_size,
+                            "response_ratio": ratio,
+                            "response_probability": response_probability(
+                                call_type,
+                                group_size,
+                                distance,
+                                context,
+                                ratio,
+                                inputs["response_models"],
+                                inputs["context_coefficients"],
+                            ),
+                            "p000": "",
+                            "source": "Q3 representative_predictions.csv overall response proxy",
+                        },
+                    )
+                )
+    _write_csv(tables / "state_anchors.csv", ["call_type", "distance_m", "state", "probability"], state_anchor_rows)
+    _write_csv(
+        tables / "behavior_probability_comparison.csv",
+        ["model", "call_type", "distance_m", "context", "npenguins", "response_ratio", "response_probability", "p000", "source"],
+        comparison_rows,
+    )
+
+    anchor_rows = []
     for call_type in CALL_TYPES:
         intercept, slope = inputs["response_models"][call_type]
         for distance, probability in inputs["response_anchors"][call_type]:
@@ -559,8 +767,8 @@ def _build_tables(root: Path, inputs: Mapping[str, object]) -> dict[str, list[di
                     "distance_m": distance,
                     "q3_overall_response_probability": probability,
                     "fitted_logit_intercept": intercept,
-                    "fitted_logit_distance_slope": slope,
-                    "role": "delivered model prediction anchor, not continuous observation",
+                    "fitted_logit_slope": slope,
+                    "role": "delivered overall-model prediction anchor, not continuous observation",
                 }
             )
     _write_csv(tables / "q3_response_anchors.csv", list(anchor_rows[0]), anchor_rows)
@@ -572,6 +780,8 @@ def _build_tables(root: Path, inputs: Mapping[str, object]) -> dict[str, list[di
         "noise": noise_rows,
         "weight": weight_rows,
         "ranking": ranking_rows,
+        "state_anchors": state_anchor_rows,
+        "behavior_comparison": comparison_rows,
     }
 
 
@@ -582,39 +792,45 @@ def _build_plot_data(root: Path, inputs: Mapping[str, object], table_rows: Mappi
     profile_rows: list[dict[str, object]] = []
     for call_type in CALL_TYPES:
         for distance in np.geomspace(DISTANCE_MIN_M, DISTANCE_MAX_M, 120):
-            fidelity, response, index, _ = _radius_score(
-                call_type,
-                float(distance),
-                group_size,
-                context,
-                0.5,
-                0.0,
-                1.0,
-                INDEX_THRESHOLD,
-                DEFAULT_WEIGHTS,
-                inputs["fidelity_params"],
-                inputs["response_models"],
-                inputs["context_coefficients"],
-                inputs["context_reliability"],
-            )
+            values = {}
+            for behavior_model in BEHAVIOR_MODELS:
+                values[behavior_model] = _radius_score(
+                    call_type,
+                    float(distance),
+                    group_size,
+                    context,
+                    0.5,
+                    0.0,
+                    1.0,
+                    INDEX_THRESHOLD,
+                    DEFAULT_WEIGHTS,
+                    inputs["fidelity_params"],
+                    inputs["response_models"],
+                    inputs["context_coefficients"],
+                    inputs["context_reliability"],
+                    behavior_model,
+                    inputs["state_coefficients"],
+                    inputs["q3_standardization"],
+                )
+            fidelity, joint_response, joint_index, _ = values["joint_softmax"]
+            _, proxy_response, proxy_index, _ = values["overall_proxy"]
             profile_rows.append(
                 {
                     "call_type": call_type,
                     "distance_m": distance,
                     "fidelity_F": fidelity,
-                    "response_B": response,
                     "context_C": inputs["context_reliability"][context],
-                    "index_I": index,
-                    "expected_response_n": group_size * response,
+                    "response_B_joint": joint_response,
+                    "response_B_proxy": proxy_response,
+                    "index_I_joint": joint_index,
+                    "index_I_proxy": proxy_index,
+                    "expected_response_n_joint": group_size * joint_response,
+                    "expected_response_n_proxy": group_size * proxy_response,
                     "fidelity_threshold": 0.5,
                     "index_threshold": INDEX_THRESHOLD,
                 }
             )
-    _write_csv(
-        plot_data / "index_profiles.csv",
-        list(profile_rows[0]),
-        profile_rows,
-    )
+    _write_csv(plot_data / "index_profiles.csv", list(profile_rows[0]), profile_rows)
 
     sensitivity_rows: list[dict[str, object]] = []
     for analysis, key in (
@@ -625,6 +841,7 @@ def _build_plot_data(root: Path, inputs: Mapping[str, object], table_rows: Mappi
         for row in table_rows[key]:
             sensitivity_rows.append(
                 {
+                    "model": row["model"],
                     "analysis": analysis,
                     "scenario": row["scenario"],
                     "call_type": row["call_type"],
@@ -635,17 +852,23 @@ def _build_plot_data(root: Path, inputs: Mapping[str, object], table_rows: Mappi
                     "response_ratio": row["response_ratio"],
                 }
             )
-    _write_csv(
-        plot_data / "sensitivity_profiles.csv",
-        list(sensitivity_rows[0]),
-        sensitivity_rows,
-    )
+    _write_csv(plot_data / "sensitivity_profiles.csv", list(sensitivity_rows[0]), sensitivity_rows)
+    _write_csv(plot_data / "ranking_profiles.csv", list(table_rows["ranking"][0]), table_rows["ranking"])
 
-    _write_csv(
-        plot_data / "ranking_profiles.csv",
-        list(table_rows["ranking"][0]),
-        table_rows["ranking"],
-    )
+    state_plot_rows = [
+        {
+            "call_type": row["call_type"],
+            "distance_m": row["distance_m"],
+            "state": row["state"],
+            "probability": row["probability"],
+            "context": context,
+            "npenguins": group_size,
+            "response_ratio": 1.0,
+            "model": "joint_softmax",
+        }
+        for row in table_rows["state_anchors"]
+    ]
+    _write_csv(plot_data / "state_probability_profiles.csv", list(state_plot_rows[0]), state_plot_rows)
 
 
 def _make_figures(root: Path) -> None:
@@ -655,32 +878,39 @@ def _make_figures(root: Path) -> None:
     profiles = _read_csv(plot_data / "index_profiles.csv")
     sensitivity = _read_csv(plot_data / "sensitivity_profiles.csv")
     rankings = _read_csv(plot_data / "ranking_profiles.csv")
+    state_profiles = _read_csv(plot_data / "state_probability_profiles.csv")
+    model_labels = {"joint_softmax": "joint softmax", "overall_proxy": "overall proxy"}
+    model_styles = {"joint_softmax": "-", "overall_proxy": "--"}
+    call_colors = {"flat": "C0", "mod": "C1", "tv": "C2"}
 
-    fig, ax = plt.subplots(figsize=(8.5, 5.0))
+    fig, ax = plt.subplots(figsize=(9.0, 5.2))
     for call_type in CALL_TYPES:
         subset = [row for row in profiles if row["call_type"] == call_type]
-        ax.plot(
-            [float(row["distance_m"]) for row in subset],
-            [float(row["index_I"]) for row in subset],
-            label=call_type,
-        )
-    ax.axhline(INDEX_THRESHOLD, color="black", linestyle="--", linewidth=1, label="index threshold")
+        for model, field in (("joint_softmax", "index_I_joint"), ("overall_proxy", "index_I_proxy")):
+            ax.plot(
+                [float(row["distance_m"]) for row in subset],
+                [float(row[field]) for row in subset],
+                color=call_colors[call_type],
+                linestyle=model_styles[model],
+                label=f"{call_type} ({model_labels[model]})",
+            )
+    ax.axhline(INDEX_THRESHOLD, color="black", linestyle=":", linewidth=1, label="I* = 0.5")
     ax.set_xscale("log", base=2)
-    ax.set_xlabel("Distance (m; Q2 model domain 4–256 m)")
+    ax.set_xlabel("Distance (m; Q2 model window 4–256 m)")
     ax.set_ylabel("Communication effectiveness index I")
     ax.set_ylim(0, 1)
     ax.grid(alpha=0.25)
-    ax.legend()
-    ax.set_title("Integrated acoustic communication index")
+    ax.legend(fontsize=8, ncol=2)
+    ax.set_title("Joint eight-state softmax versus overall-response proxy")
     fig.tight_layout()
     fig.savefig(figures / "index_profiles.png", dpi=180)
     plt.close(fig)
 
-    fig, axes = plt.subplots(1, 3, figsize=(13.0, 4.4))
+    fig, axes = plt.subplots(1, 3, figsize=(14.0, 4.6))
     for ax, analysis, title in zip(
         axes,
         ("response_ratio", "fidelity_threshold", "noise_decline"),
-        ("Response proportion r", "Fidelity threshold", "Global fidelity decline"),
+        ("Response proportion r", "Fidelity threshold", "Fidelity-decline scenario"),
     ):
         subset = [row for row in sensitivity if row["analysis"] == analysis]
         scenarios = []
@@ -688,18 +918,31 @@ def _make_figures(root: Path) -> None:
             if row["scenario"] not in scenarios:
                 scenarios.append(row["scenario"])
         x = np.arange(len(scenarios))
-        for call_type in CALL_TYPES:
-            values = []
-            for scenario in scenarios:
-                row = next(row for row in subset if row["scenario"] == scenario and row["call_type"] == call_type)
-                values.append(float(row["radius_m"]))
-            ax.plot(x, values, marker="o", label=call_type)
+        for model in BEHAVIOR_MODELS:
+            for call_type in CALL_TYPES:
+                rows = [
+                    row
+                    for row in subset
+                    if row["model"] == model and row["call_type"] == call_type
+                ]
+                values = [
+                    float(next(row for row in rows if row["scenario"] == scenario)["radius_m"])
+                    for scenario in scenarios
+                ]
+                ax.plot(
+                    x,
+                    values,
+                    marker="o",
+                    color=call_colors[call_type],
+                    linestyle=model_styles[model],
+                    label=f"{call_type} {model_labels[model]}",
+                )
         ax.set_xticks(x)
         ax.set_xticklabels(scenarios, rotation=35, ha="right", fontsize=8)
-        ax.set_ylabel("Radius (m)")
+        ax.set_ylabel("Effective radius (m)")
         ax.set_title(title)
         ax.grid(alpha=0.25)
-    axes[0].legend()
+    axes[0].legend(fontsize=7, ncol=2)
     fig.tight_layout()
     fig.savefig(figures / "sensitivity_radii.png", dpi=180)
     plt.close(fig)
@@ -709,28 +952,60 @@ def _make_figures(root: Path) -> None:
     for row in default_rankings:
         if row["scenario"] not in scenarios:
             scenarios.append(row["scenario"])
-    fig, ax = plt.subplots(figsize=(8.5, 4.8))
-    offsets = {"flat": -0.2, "mod": 0.0, "tv": 0.2}
-    colors = {"flat": "C0", "mod": "C1", "tv": "C2"}
-    for call_type in CALL_TYPES:
-        subset = [row for row in default_rankings if row["call_type"] == call_type]
-        ax.scatter(
-            [i + offsets[call_type] for i, _ in enumerate(scenarios)],
-            [float(row["rank"]) for row in subset],
-            label=call_type,
-            color=colors[call_type],
-            s=55,
-        )
+    fig, ax = plt.subplots(figsize=(9.0, 5.0))
+    offsets = {"flat": -0.24, "mod": 0.0, "tv": 0.24}
+    model_offsets = {"joint_softmax": -0.06, "overall_proxy": 0.06}
+    for model in BEHAVIOR_MODELS:
+        for call_type in CALL_TYPES:
+            subset = [
+                row
+                for row in default_rankings
+                if row["model"] == model and row["call_type"] == call_type
+            ]
+            ax.scatter(
+                [
+                    i + offsets[call_type] + model_offsets[model]
+                    for i, _ in enumerate(scenarios)
+                ],
+                [float(row["rank"]) for row in subset],
+                label=f"{call_type} {model_labels[model]}",
+                color=call_colors[call_type],
+                marker="o" if model == "joint_softmax" else "x",
+                s=55,
+            )
     ax.set_xticks(np.arange(len(scenarios)))
     ax.set_xticklabels(scenarios)
     ax.set_yticks((1, 2, 3))
     ax.set_ylabel("Rank (1 = longest effective radius)")
     ax.invert_yaxis()
     ax.grid(axis="y", alpha=0.25)
-    ax.legend()
-    ax.set_title("Ranking under fidelity-threshold scenarios")
+    ax.legend(fontsize=8, ncol=2)
+    ax.set_title("Joint/proxy ranking under fidelity thresholds")
     fig.tight_layout()
     fig.savefig(figures / "ranking_stability.png", dpi=180)
+    plt.close(fig)
+
+    fig, axes = plt.subplots(1, 3, figsize=(14.0, 4.8), sharey=True)
+    state_labels = {state: state for state in STATES}
+    for ax, call_type in zip(axes, CALL_TYPES):
+        subset = [row for row in state_profiles if row["call_type"] == call_type]
+        for distance in STATE_ANCHOR_DISTANCES:
+            rows = [row for row in subset if float(row["distance_m"]) == distance]
+            ax.plot(
+                [state_labels[row["state"]] for row in rows],
+                [float(row["probability"]) for row in rows],
+                marker="o",
+                label=f"{int(distance)} m",
+            )
+        ax.set_title(call_type)
+        ax.set_xlabel("Q3 behavior state")
+        ax.grid(alpha=0.25)
+        ax.tick_params(axis="x", rotation=45)
+    axes[0].set_ylabel("Joint softmax state probability")
+    axes[-1].legend(title="Distance")
+    fig.suptitle("Fixed-distance eight-state behavior probabilities (g=8, after)")
+    fig.tight_layout()
+    fig.savefig(figures / "state_probability_profiles.png", dpi=180)
     plt.close(fig)
 
 
@@ -743,28 +1018,78 @@ def _write_delivery(root: Path, inputs: Mapping[str, object], table_rows: Mappin
     tables = out / "tables"
     plot_data = out / "plot_data"
     typical = table_rows["typical"]
+    ratio = table_rows["ratio"]
     threshold = table_rows["threshold"]
     noise = table_rows["noise"]
-    ratio = table_rows["ratio"]
     weight = table_rows["weight"]
+    joint_typical = [row for row in typical if row["model"] == "joint_softmax"]
+    proxy_typical = [row for row in typical if row["model"] == "overall_proxy"]
+    joint_by_call = {row["call_type"]: row for row in joint_typical}
+    proxy_by_call = {row["call_type"]: row for row in proxy_typical}
+    critic = inputs["critic_weights"]
+    context_factors = inputs["context_reliability"]
+    mean, std = inputs["q3_standardization"]
 
-    typical_by_call = {row["call_type"]: row for row in typical}
-    default_threshold_rows = [row for row in threshold if row["fidelity_threshold"] == 0.5]
-    threshold_by_scenario = {}
-    for row in threshold:
-        threshold_by_scenario.setdefault(str(row["scenario"]), []).append(row)
-    noise_by_scenario = {}
-    for row in noise:
-        noise_by_scenario.setdefault(str(row["scenario"]), []).append(row)
+    def model_name(model: str) -> str:
+        return "联合八状态 softmax" if model == "joint_softmax" else "总体响应代理（参照）"
 
-    threshold_order = []
-    for scenario, rows in threshold_by_scenario.items():
-        ordered = sorted(rows, key=lambda row: -float(row["radius_m"]))
-        threshold_order.append((scenario, ">".join(str(row["call_type"]) for row in ordered)))
-    noise_order = []
-    for scenario, rows in noise_by_scenario.items():
-        ordered = sorted(rows, key=lambda row: -float(row["radius_m"]))
-        noise_order.append((scenario, ">".join(str(row["call_type"]) for row in ordered)))
+    def scenario_lines(rows: Sequence[Mapping[str, object]]) -> str:
+        return "\n".join(
+            f"| {model_name(str(row['model']))} | {row['scenario']} | {row['call_type']} | "
+            f"{_fmt(row['radius_m'], 1)} | {_fmt(row['expected_response_n'], 2)} |"
+            for row in rows
+        )
+
+    typical_lines = "\n".join(
+        f"| {model_name(str(row['model']))} | {row['call_type']} | {_fmt(row['radius_m'], 1)} | "
+        f"{_fmt(row['fidelity_only_radius_m'], 1)} | {_fmt(row['index_only_radius_m'], 1)} | "
+        f"{_fmt(row['response_probability_at_evaluation'], 3)} | {_fmt(row['expected_response_n'], 2)} | "
+        f"{_fmt(row['index_at_evaluation'], 3)} |"
+        for row in typical
+    )
+
+    state_summary_lines = []
+    for call_type in CALL_TYPES:
+        for distance in STATE_ANCHOR_DISTANCES:
+            rows = [
+                row
+                for row in table_rows["state_anchors"]
+                if row["call_type"] == call_type and float(row["distance_m"]) == distance
+            ]
+            p000 = next(float(row["probability"]) for row in rows if row["state"] == "000")
+            state_summary_lines.append(
+                f"| {call_type} | {int(distance)} | {_fmt(p000, 4)} | {_fmt(1.0 - p000, 4)} |"
+            )
+
+    def orders(rows: Sequence[Mapping[str, object]], scenarios: Sequence[str]) -> str:
+        values = []
+        for model in BEHAVIOR_MODELS:
+            for scenario in scenarios:
+                subset = [
+                    row for row in rows
+                    if row["model"] == model and row["scenario"] == scenario
+                ]
+                ordered = sorted(subset, key=lambda row: -float(row["radius_m"]))
+                values.append(
+                    f"{model_name(model)} {scenario}: "
+                    f"{'>'.join(str(row['call_type']) for row in ordered)}"
+                )
+        return "；".join(values)
+
+    weight_summary_lines = []
+    for model in BEHAVIOR_MODELS:
+        for scenario in WEIGHT_SCENARIOS:
+            rows = [
+                row
+                for row in weight
+                if row["model"] == model and row["scenario"] == f"weights={scenario}"
+            ]
+            ordered = sorted(rows, key=lambda row: -float(row["radius_m"]))
+            weight_summary_lines.append(
+                f"| {model_name(model)} | {scenario} | "
+                f"{'>'.join(str(row['call_type']) for row in ordered)} | "
+                f"{','.join(f'{float(row['radius_m']):.1f}' for row in ordered)} |"
+            )
 
     model_lines = []
     for call_type in CALL_TYPES:
@@ -774,163 +1099,132 @@ def _write_delivery(root: Path, inputs: Mapping[str, object], table_rows: Mappin
             f"| {call_type} | {a:.6f} | {b:.6f} | {intercept:.6f} | {slope:.6f} |"
         )
 
-    typical_lines = []
-    for call_type in CALL_TYPES:
-        row = typical_by_call[call_type]
-        typical_lines.append(
-            f"| {call_type} | {_fmt(row['radius_m'], 1)} | {_fmt(row['fidelity_only_radius_m'], 1)} | "
-            f"{_fmt(row['index_only_radius_m'], 1)} | {_fmt(row['expected_response_n'], 2)} | "
-            f"{_fmt(row['fidelity_at_evaluation'], 3)} | {_fmt(row['response_probability_at_evaluation'], 3)} | "
-            f"{_fmt(row['index_at_evaluation'], 3)} | {row['radius_status']} |"
-        )
-
-    threshold_lines = []
-    for scenario, _ in threshold_order:
-        rows = threshold_by_scenario[scenario]
-        threshold_lines.extend(
-            f"| {scenario} | {row['call_type']} | {_fmt(row['radius_m'], 1)} | {_fmt(row['expected_response_n'], 2)} |"
-            for row in sorted(rows, key=lambda row: CALL_TYPES.index(str(row["call_type"])))
-        )
-
-    noise_lines = []
-    for scenario, _ in noise_order:
-        rows = noise_by_scenario[scenario]
-        noise_lines.extend(
-            f"| {scenario} | {row['call_type']} | {_fmt(row['radius_m'], 1)} | {_fmt(row['expected_response_n'], 2)} |"
-            for row in sorted(rows, key=lambda row: CALL_TYPES.index(str(row["call_type"])))
-        )
-
-    ratio_lines = []
-    for ratio_value in RESPONSE_RATIO_LEVELS:
-        rows = [row for row in ratio if float(row["response_ratio"]) == ratio_value]
-        ratio_lines.extend(
-            f"| {ratio_value:.2f} | {row['call_type']} | {_fmt(row['radius_m'], 1)} | {_fmt(row['expected_response_n'], 2)} |"
-            for row in rows
-        )
-
-    weight_lines = []
-    for scenario in WEIGHT_SCENARIOS:
-        rows = [row for row in weight if row["scenario"] == f"weights={scenario}"]
-        ordered = sorted(rows, key=lambda row: -float(row["radius_m"]))
-        radius_values = ",".join(f"{float(row['radius_m']):.1f}" for row in ordered)
-        weight_lines.append(
-            f"| {scenario} | {','.join(str(row['call_type']) for row in ordered)} | "
-            f"{_fmt(ordered[0]['radius_m'], 1)} | {radius_values} |"
-        )
-
     table_descriptions = {
-        "context_factors.csv": "Context 的 Q3 logit 效应与按最大观察情境赔率归一化后的 C(s)",
-        "model_inputs.csv": "Q2 对数线性保真度参数与 Q3 代表性预测的 logit-距离拟合参数",
-        "noise_sensitivity.csv": "全距离保真度下降 0/5/10/20% 时的半径与预期响应个体数",
-        "q3_response_anchors.csv": "Q3 交付代表性预测作为 logit-距离模型锚点；不是连续观测",
-        "ranking_stability.csv": "阈值、噪声和权重情景下三类叫声的半径名次",
-        "response_ratio_sensitivity.csv": "响应个体比例 r=0.25/0.5/0.75/1.0 的半径与预期响应数",
-        "threshold_sensitivity.csv": "识别保真度阈值 theta_F=0.5/0.6/0.7 的半径与预期响应数",
-        "typical_radii.csv": "g=8、Context=after、r=1、theta_F=0.5、I*=0.5 的典型结果",
-        "weight_sensitivity.csv": "五组 I_c 权重情景下的半径与排名",
+        "behavior_probability_comparison.csv": "固定距离联合 softmax/总体代理 B，含 r、g、Context、P000",
+        "context_factors.csv": "Q3 Context 效应与 C(s)",
+        "model_inputs.csv": "Q2 曲线、旧代理、Q3 标准化和特征顺序",
+        "noise_sensitivity.csv": "联合/代理 F 下降情景；不是实测噪声",
+        "q3_response_anchors.csv": "旧总体响应代理锚点",
+        "ranking_stability.csv": "联合/代理阈值、噪声、权重排名",
+        "response_ratio_sensitivity.csv": "联合/代理 r 情景半径与期望响应数",
+        "state_anchors.csv": "八状态 softmax 的 call_type×距离×state 概率",
+        "state_coefficients_used.csv": "Q3 multinomial 系数展开",
+        "threshold_sensitivity.csv": "联合/代理 theta_F 情景",
+        "typical_radii.csv": "g=8、after、r=1 的主结果与代理参照",
+        "weight_sensitivity.csv": "联合/代理权重情景",
     }
     table_index = "\n".join(
         f"| `tables/{path.name}` | {table_descriptions.get(path.name, 'Q4 汇总表')} |"
         for path in sorted(tables.glob("*.csv"))
     )
     plot_descriptions = {
-        "index_profiles.csv": "距离横轴；F(d)、B(d)、C(s)、I(d) 与预期响应数",
-        "ranking_profiles.csv": "情景横轴；三类叫声有效半径名次",
-        "sensitivity_profiles.csv": "阈值、噪声和响应比例情景的半径及预期响应数",
+        "index_profiles.csv": "距离- F、联合/代理 B、联合/代理 I",
+        "ranking_profiles.csv": "联合/代理情景排名",
+        "sensitivity_profiles.csv": "联合/代理半径与期望响应数",
+        "state_probability_profiles.csv": "固定距离八状态概率",
     }
     plot_index = "\n".join(
         f"| `plot_data/{path.name}` | {plot_descriptions.get(path.name, 'Q4 作图坐标')} |"
         for path in sorted(plot_data.glob("*.csv"))
     )
 
-    critic = inputs["critic_weights"]
-    context_factors = inputs["context_reliability"]
-    text = fr"""# Q4 交付单：海上声学通信效能评估与保护情景分析
+    text = fr"""# Q4 交付单：联合八状态海上声学通信效能评估
 
 ## 核心数值结论
 
-- **典型条件**：在 `Npenguins=8`、`Context=after`、`r=1`、识别保真度阈值 `theta_F=0.5`、指数阈值 `I*=0.5` 下，三类叫声有效半径为 flat={_fmt(typical_by_call['flat']['radius_m'], 1)} m、mod={_fmt(typical_by_call['mod']['radius_m'], 1)} m、tv={_fmt(typical_by_call['tv']['radius_m'], 1)} m，排名为 `{'>'.join(sorted(CALL_TYPES, key=lambda c: -float(typical_by_call[c]['radius_m'])) )}`。
-- **典型响应规模**：对应半径处单次刺激预期响应个体数为 flat={_fmt(typical_by_call['flat']['expected_response_n'], 2)}、mod={_fmt(typical_by_call['mod']['expected_response_n'], 2)}、tv={_fmt(typical_by_call['tv']['expected_response_n'], 2)}；这是 `8×B` 的模型期望，不是观测计数。
-- **阈值效应**：`theta_F` 从 0.5 提高到 0.6/0.7 后，半径由 Q2 保真度门槛主导；排名分别为 `{threshold_order[0][1]}`、`{threshold_order[1][1]}`、`{threshold_order[2][1]}`（见 `tables/threshold_sensitivity.csv`）。
-- **噪声效应**：在 `theta_F=0.5` 下，全距离保真度下降 5%/10%/20% 会压缩半径；对应三类排名分别为 `{noise_order[1][1]}`、`{noise_order[2][1]}`、`{noise_order[3][1]}`。
-- **响应比例效应**：外部响应比例 `r=0.25` 时三类叫声在 4 m 处即未达到 `I*=0.5`；`r=0.50/0.75/1.00` 的半径和预期响应数见 `tables/response_ratio_sensitivity.csv`，用于区分“群体可响应比例”与声音传播本身。
+- **主结论采用联合模型**：由既有 Q3 `multinomial_coefficients.csv`、完整标准化和同一编码重建八状态 softmax，使用 `B_joint=r(1-P000)`；旧总体响应代理仅作参照。
+- **典型条件**：`g=8`、`Context=after`、`r=1`、`theta_F=0.5`、`I*=0.5`。联合模型半径为 flat={_fmt(joint_by_call['flat']['radius_m'], 1)} m、mod={_fmt(joint_by_call['mod']['radius_m'], 1)} m、tv={_fmt(joint_by_call['tv']['radius_m'], 1)} m。
+- **典型期望响应数**：联合模型对应半径处为 flat={_fmt(joint_by_call['flat']['expected_response_n'], 2)}、mod={_fmt(joint_by_call['mod']['expected_response_n'], 2)}、tv={_fmt(joint_by_call['tv']['expected_response_n'], 2)}，定义为 `g×B_joint`，不是个体观测计数。
+- **旧代理参照**：对应半径为 flat={_fmt(proxy_by_call['flat']['radius_m'], 1)}、mod={_fmt(proxy_by_call['mod']['radius_m'], 1)}、tv={_fmt(proxy_by_call['tv']['radius_m'], 1)} m；逐情景差异见 `tables/typical_radii.csv` 和各敏感性 CSV。
+- **噪声口径**：`decline=5/10/20%` 只把 Q2 保真度乘以 `1-delta`；没有噪声实测，没有人为降低响应概率，没有伪造个体计数。
 
-## 综合指数、归一化与权重
-
-将 Q2 保真度、Q3 行为响应和情境可靠性写成三个 `[0,1]` 分量：
+## 指数与联合行为模型
 
 \[
-F_c(d;\delta)=\operatorname{{clip}}\left((1-\delta)[a_c-b_c\ln(d/4)],0,1\right),
+I_c(d,g,s)=F_c(d;\delta)^{{w_F}}B_c(d,g,s;r)^{{w_B}}C(s)^{{w_C}},
+\qquad (w_F,w_B,w_C)=(0.45,0.40,0.15).
 \]
-\[
-B_c(g,d,s;r)=\operatorname{{clip}}\left(r\,\operatorname{{logit}}^{{-1}}\left[\alpha_c+\beta_cd+\beta_g\frac{{g-8}}{{9.6}}+\eta_s\right],0,1\right),
-\]
-\[
-C(s)=\frac{{\exp(\eta_s)}}{{\max_{{s'\in\{{after,commuting,searching\}}}}\exp(\eta_{{s'}})}},
-\]
-\[
-I_c(d,g,s)=F_c(d;\delta)^{{w_F}}B_c(g,d,s;r)^{{w_B}}C(s)^{{w_C}},
-\qquad w_F+w_B+w_C=1.
-\]
-
-默认使用 `w_F=0.45`、`w_B=0.40`、`w_C=0.15`，和为 1。Q2 的 `F_c` 已先以 CRITIC 权重 `({critic[0]:.4f}, {critic[1]:.4f}, {critic[2]:.4f})` 合并三类相关性指标；Q4 权重只作用于 `F/B/C` 三个生态分量。几何平均避免某一分量接近 0 时被其他分量完全补偿：`F` 表示信号仍可被识别的保真度，`B` 表示至少出现一种可观察行为组合（Q3 的总体 ResponseYesNo/组合概率代理），`C` 表示情境对通信可靠性的相对支持程度。高 `w_F` 反映海上远距离通信首先受信号退化限制；`w_B` 保留生态上可观察的行为证据；`w_C` 较低，因为 Q3 情境效应不确定性高于传播曲线。
-
-`C(after)={context_factors['after']:.3f}`、`C(commuting)={context_factors['commuting']:.3f}`、`C(searching)={context_factors['searching']:.3f}`，按三种已观察情境的相对赔率归一化。`I* = 0.5` 是综合效能门槛；`theta_F` 是独立的识别保真度硬门槛。有效半径定义为：
 
 \[
-R_c=\sup\{{d\in[4,256]:F_c(d;\delta)\ge\theta_F\ \text{{且}}\ I_c(d,g,s)\ge I^*\}}.
+F_c(d;\delta)=\operatorname{{clip}}\left((1-\delta)[a_c-b_c\ln(d/4)],0,1\right).
 \]
 
-## Q2/Q3 模型衔接与距离口径
+\[
+\eta_k=\alpha_k+\boldsymbol{{\beta}}_k^\top x,\quad
+P_k=\frac{{e^{{\eta_k}}}}{{\sum_j e^{{\eta_j}}}},\quad
+B_{{joint}}(g,d,s;r)=r(1-P_{{000}}).
+\]
 
-Q2 三类叫声均采用 AICc 选出的对数线性模型；参数和 Q3 response anchors 在 `tables/model_inputs.csv`、`tables/q3_response_anchors.csv`。Q3 `representative_predictions.csv` 的 50/100/150 m 预测先在 logit(probability)-distance 空间拟合直线，再作为模型函数插值或外推；没有把三个离散预测点宣称为连续观测。Q2 的共同保真度模型域为 4–256 m，Q3 观测距离域为 5–200 m，Q3 50–150 m 代表性预测用于响应曲线锚定。因此 4–50 m 和 150–256 m 属于模型插值/外推，超过 256 m 不纳入有效半径搜索；`right_censored_at_256m` 会在表中标出。
+其中
+`x=(Context_commuting, Context_searching, Type_call, CallType_flat, CallType_mod, Distance_z, Npenguins_z)`。
+`000` 是无抬头、无发声、无靠近；其余七个状态均计入至少一种行为响应。旧参照为 `B_proxy=rP_overall`，不能替代状态组合概率。
 
-Q3 群体规模效应使用交付 logistic 系数 `beta_g=-0.535234`，以 `g=8` 为锚点、标准差 9.6；情境效应用交付系数 `eta_commuting=-0.172744`、`eta_searching=0.489846`。典型条件固定 `g=8` 与 `after`，不是对所有海况的平均预测。
+`F` 表示信号保真度，`B_joint` 表示行为组合响应，`C` 表示情境支持。`C(after)={context_factors['after']:.3f}`、`C(commuting)={context_factors['commuting']:.3f}`、`C(searching)={context_factors['searching']:.3f}`。Q2 内部 CRITIC 权重为 `({critic[0]:.4f}, {critic[1]:.4f}, {critic[2]:.4f})`。
 
-| 叫声 | Q2 `a_c` | Q2 `b_c` | Q3 `alpha_c` | Q3 `beta_c` (每 m) |
+## Q3 标准化、编码和窗口
+
+- Q3 完整标准化：Distance mean={mean[0]:.12f} m、SD={std[0]:.12f} m；Npenguins mean={mean[1]:.12f}、SD={std[1]:.12f}。
+- Q3 特征顺序和八状态系数见 `tables/model_inputs.csv`、`tables/state_coefficients_used.csv`；既有 Q3 系数未改动。
+- Q4 独立生成 `tables/state_anchors.csv`，固定距离为 50/100/150 m，条件为 `g=8, Context=after, r=1`。
+- Q2 搜索窗口为 4–256 m，Q3 原始距离为 5–200 m，50/100/150 m 是状态锚点；其余连续区间属于模型插值/外推，不是连续观测。
+
+| 叫声 | Q2 a | Q2 b | 旧代理 logit 截距 | 旧代理距离斜率 |
 | --- | ---: | ---: | ---: | ---: |
 {chr(10).join(model_lines)}
 
+## 典型半径：联合主模型与旧代理
 
-### 典型半径与响应数
+| 行为模型 | 叫声 | 综合半径(m) | F-only(m) | I-only(m) | 半径处 B | 预期响应数 | 半径处 I |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+{typical_lines}
 
-| 叫声 | 综合有效半径 (m) | F-only 半径 (m) | I-only 半径 (m) | 预期响应个体数 | 半径处 F | 半径处 B | 半径处 I | 求根状态 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-{chr(10).join(typical_lines)}
+## 固定距离八状态概率
 
-## 响应比例敏感性
+| 叫声 | 距离(m) | P000 | 1-P000=B_joint(r=1) |
+| --- | ---: | ---: | ---: |
+{chr(10).join(state_summary_lines)}
 
-`r` 是外部可响应个体比例乘子，定义为 `B_{{Q3}}=r×B_{{Q3,base}}`；它不重新拟合 Q3 logistic。预期响应数为 `g×B_{{Q3}}`。
+完整八状态概率见 `tables/state_anchors.csv` 和 `plot_data/state_probability_profiles.csv`。
 
-| r | 叫声 | 有效半径 (m) | 预期响应个体数 |
-| ---: | --- | ---: | ---: |
-{chr(10).join(ratio_lines)}
+## 响应比例情景
 
-## 识别阈值敏感性
+| 行为模型 | 情景 | 叫声 | 半径(m) | 预期响应数 |
+| --- | --- | --- | ---: | ---: |
+{scenario_lines(ratio)}
 
-| theta_F 情景 | 叫声 | 有效半径 (m) | 预期响应个体数 |
-| --- | --- | ---: | ---: |
-{chr(10).join(threshold_lines)}
+`E[N_response]=g×B_joint` 是把软概率解释为群体期望比例，不进行二项抽样或个体级计数推断。
 
-## 噪声/恶劣海况敏感性
+## 识别阈值情景
 
-`delta` 使所有距离的 Q2 综合保真度乘以 `1-delta`；它是全距离比例衰减假设，不等同于重新采样环境噪声。
+| 行为模型 | 情景 | 叫声 | 半径(m) | 预期响应数 |
+| --- | --- | --- | ---: | ---: |
+{scenario_lines(threshold)}
 
-| 情景 | 叫声 | 有效半径 (m) | 预期响应个体数 |
-| --- | --- | ---: | ---: |
-{chr(10).join(noise_lines)}
+排名：{orders(threshold, tuple(f"theta_F={theta:.1f}" for theta in FIDELITY_THRESHOLDS))}。
 
-## 权重与排名稳定性
+## 保真度下降情景
 
-| 权重情景 | 半径排名 | 排名顺序对应半径 (m) |
-| --- | --- | ---: |
-{chr(10).join(weight_lines)}
+| 行为模型 | 情景 | 叫声 | 半径(m) | 预期响应数 |
+| --- | --- | --- | ---: | ---: |
+{scenario_lines(noise)}
 
-阈值、噪声和权重情景的逐叫声名次在 `tables/ranking_stability.csv`。对 `theta_F` 0.5/0.6/0.7，排名依次为 `{'; '.join(f'{s}: {o}' for s,o in threshold_order)}`；对 0/5/10/20% 保真度下降，排名依次为 `{'; '.join(f'{s}: {o}' for s,o in noise_order)}`。
+排名：{orders(noise, tuple(f"decline={decline:.0%}" for decline in NOISE_DECLINES))}。该情景不是噪声实测效应，联合 `B_joint` 保持 Q3 模型值不变。
 
-权重敏感性中的 `fidelity_only_radius_m` 是硬门槛半径，`index_only_radius_m` 是只施加 `I*` 的半径；典型默认条件下前者分别为 54.8/119.7/141.8 m，后者为 115.0/237.8/256.0 m（tv 达到搜索上限）。因此默认交付的综合有效半径由两道门槛的较小者决定；权重变化主要改变 `I-only` 半径，未改变典型条件下由保真度门槛控制的最终半径。
+## 权重敏感性与排名稳定性
 
-## 文件索引与作图指南
+| 行为模型 | 权重情景 | 半径排名 | 排名顺序半径(m) |
+| --- | --- | --- | --- |
+{chr(10).join(weight_summary_lines)}
+
+逐行半径和期望响应数见 `tables/weight_sensitivity.csv`；逐行名次见 `tables/ranking_stability.csv`。
+
+## 复现假设与边界
+
+Q3 没有把单次回放的 `Npenguins` 与个体级响应标签一一对应。Q4 采用 `E[N_response]=g×B_joint`，它是群体期望，不是实测个体数。`Context`、群体规模、距离和叫声类型进入 softmax；`C(s)` 另使用 Q3 Context 效应归一化。`theta_F`、`I*`、`r`、`delta` 和权重均为模型情景参数。
+
+Q3 pooled multinomial 未加入随机效应，Approach 组合稀疏；`B_joint` 是可观察行为组合概率，不是感知概率。Q4 未新增实验，不能把 `delta` 解释为已测得的响应噪声效应。
+
+## 文件索引与图像
 
 ### 表格
 
@@ -940,37 +1234,25 @@ Q3 群体规模效应使用交付 logistic 系数 `beta_g=-0.535234`，以 `g=8`
 
 ### 作图坐标
 
-| 文件 | 横纵轴与推荐图表 |
+| 文件 | 内容 |
 | --- | --- |
 {plot_index}
 
 ### 图像
 
-- `figures/index_profiles.png`：距离-综合指数曲线，带 `I*=0.5`。
-- `figures/sensitivity_radii.png`：响应比例、识别阈值和噪声衰减的半径曲线。
-- `figures/ranking_stability.png`：识别阈值情景下的排名散点。
+- `figures/index_profiles.png`：联合 softmax 与旧代理的距离-指数曲线。
+- `figures/sensitivity_radii.png`：联合/代理 r、theta_F、F 下降情景。
+- `figures/ranking_stability.png`：联合/代理排名对照。
+- `figures/state_probability_profiles.png`：固定距离八状态联合概率。
 
-## 结果解释、未来实验与保护建议
+## 未来回放与保护建议
 
-Q4 指数把“信号仍像不像”“是否出现可观察响应”“情境是否支持通信”放在同一尺度，但不把响应当作感知的充分条件。Q3 已显示 Approach 阳性仅 23 例，代表性表中靠近概率在多数条件下低于 0.5；因此半径附近的预期响应主要由总体响应概率而非靠近行为决定。
-
-未来回放实验建议：
-
-1. 在每个叫声类型×距离×Context×群体规模单元增加重复，并把船噪声、风浪、海况和播放声压级同步记录；适用条件是仍能保持播放设备校准和个体身份/重复实验可追踪。
-2. 采用按 `expID` 配对的层级 logistic 或混合效应模型，报告个体/群体随机效应；这能处理当前 pooled logistic 可能低估相关性的风险，但需要更多独立实验单元。
-3. 对 8 状态组合预先注册最小样本门槛，并分别报告“至少一种行为”“发声”“靠近”三类终点，避免稀有靠近状态主导综合结论。
-4. 在 4–256 m 内增加距离层级和重复录音，尤其补足 Q3 的 200–256 m 与 Q2/Q3 交叠边界；用独立海况留出集检验外推。
-
-海上觅食地声学保护建议：
-
-- 在高密度觅食区设置季节性船舶低速/绕行窗口，优先覆盖模型给出的典型有效半径内活动水域；适用条件是能取得船舶 AIS、企鹅群体位置和时段化声学监测数据。
-- 对工程船、观光船和拖网作业实施低噪声设备、维护和航线管理，并以水下声压级和频带暴露量作为执法指标；单凭“响应率下降”不能反推出单一船型的因果损害。
-- 建立保护区内的噪声基线与事件触发机制：当观测到持续宽带噪声使相关性代理下降时，临时调整船速/航线，再用独立回放或被动声学监测评估恢复。
-- 保护建议针对“声学通信可能受干扰”的风险管理，不等同于已证明噪声导致种群下降；种群趋势还需要觅食成功率、能量预算和长期生存数据验证。
+- 增加叫声类型×距离×Context×群体规模的独立重复，同时记录船噪声、风浪、声压级和个体可识别性，用层级/配对模型校准 `g×B_joint` 的试次到个体映射。
+- 觅食地可采用低速/绕行窗口、低噪声设备和被动声学基线；当前结果只支持通信干扰风险排序，不支持噪声导致种群下降的因果结论。
 
 ### 边界条件与局限性
 
-Q2 只有 4/8/16/32/64/128/256 m 七个传播距离，Q3 代表性预测只有 50/100/150 m；Q4 的连续曲线是已拟合模型的插值/外推，不是连续观测。Q3 pooled logistic 未拟合 expID 随机效应，Approach 事件稀少，情境系数和远距离响应存在不确定性。`r`、`theta_F`、`delta` 和 `I*` 都是情景参数，不是实验直接估计量。指数反映综合评估排序和管理情景比较，不能单独证明叫声类型、噪声或情境对个体适合度的因果影响。
+有效半径依赖 Q2 4–256 m 拟合窗口和 Q3 50/100/150 m 状态锚点；连续曲线包含插值/外推。联合 softmax 继承 Q3 pooled 模型、稀有 Approach 状态和有限情境覆盖的不确定性。
 """
     (out / "DELIVERY_q4.md").write_text(text, encoding="utf-8")
 
@@ -985,10 +1267,14 @@ def main() -> None:
     _build_plot_data(root, inputs, table_rows)
     _make_figures(root)
     _write_delivery(root, inputs, table_rows)
-    typical = {row["call_type"]: row for row in table_rows["typical"]}
-    rank = ">".join(sorted(CALL_TYPES, key=lambda call_type: -float(typical[call_type]["radius_m"])))
+    joint_typical = {
+        row["call_type"]: row
+        for row in table_rows["typical"]
+        if row["model"] == "joint_softmax"
+    }
+    rank = ">".join(sorted(CALL_TYPES, key=lambda call_type: -float(joint_typical[call_type]["radius_m"])))
     radius_text = ",".join(
-        f"{call_type}:{float(typical[call_type]['radius_m']):.1f}"
+        f"{call_type}:{float(joint_typical[call_type]['radius_m']):.1f}"
         for call_type in CALL_TYPES
     )
     print(

@@ -89,21 +89,56 @@ def get_weights(raw,tables):
  write_csv(tables/"critic_normalization.csv",["metric","min","max","sd_normalized","contrast"],[{"metric":m,"min":lo[i],"max":hi[i],"sd_normalized":sd[i],"contrast":contrast[i]} for i,m in enumerate(METRICS)])
  return {"equal":np.ones(3)/3,"critic":critic}
 
+def leave_one_distance(raw,tables):
+ rows=[]
+ for hold_i,hold_d in enumerate(DISTANCES):
+  train=np.arange(len(DISTANCES))!=hold_i
+  train_distances=DISTANCES[train]
+  X=np.array([[np.mean(raw[(c,m,float(d))]) for m in METRICS] for c in CALL_TYPES for d in DISTANCES[train]])
+  lo,hi=X.min(0),X.max(0); z=(X-lo)/np.where(hi>lo,hi-lo,1)
+  sd=np.std(z,0,ddof=1); corr=np.corrcoef(z,rowvar=False); contrast=sd*np.sum(1-corr,axis=1); w=contrast/contrast.sum()
+  if hold_d < train_distances.min():
+   domain_relation="below_training_domain"; extrapolation="yes"
+  elif hold_d > train_distances.max():
+   domain_relation="above_training_domain"; extrapolation="yes"
+  else:
+   domain_relation="within_training_domain"; extrapolation="no"
+  for c in CALL_TYPES:
+   y=np.array([np.dot(w,[np.mean(raw[(c,m,float(d))]) for m in METRICS]) for d in DISTANCES])
+   best,_=fit_best(y[train],train_distances)
+   observed=y[hold_i]; predicted=float(MODELS[best["model"]][0](hold_d,*best["params"]))
+   rows.append({"call_type":c,"heldout_distance_m":hold_d,"observed_F":observed,"predicted_F":predicted,"error":predicted-observed,"absolute_error":abs(predicted-observed),"selected_model":best["model"],"training_distances_m":";".join(str(int(d)) for d in train_distances),"training_min_m":train_distances.min(),"training_max_m":train_distances.max(),"domain_relation":domain_relation,"extrapolation":extrapolation,"weight_spectrogram":w[0],"weight_amplitude_spectrum":w[1],"weight_amplitude_envelope":w[2]})
+ write_csv(tables/"leave_one_distance_errors.csv",["call_type","heldout_distance_m","observed_F","predicted_F","error","absolute_error","selected_model","training_distances_m","training_min_m","training_max_m","domain_relation","extrapolation","weight_spectrogram","weight_amplitude_spectrum","weight_amplitude_envelope"],rows)
+ summary=[]
+ for c in CALL_TYPES:
+  a=np.array([r["absolute_error"] for r in rows if r["call_type"]==c])
+  signed=np.array([r["error"] for r in rows if r["call_type"]==c])
+  summary.append({"call_type":c,"n_holdouts":len(a),"mae":np.mean(a),"rmse":np.sqrt(np.mean(a*a)),"mean_error":np.mean(signed),"max_absolute_error":np.max(a)})
+ write_csv(tables/"leave_one_distance_error_summary.csv",["call_type","n_holdouts","mae","rmse","mean_error","max_absolute_error"],summary)
+ distance_summary=[]
+ for hold_d in DISTANCES:
+  subset=[r for r in rows if r["heldout_distance_m"]==hold_d]
+  errors=np.array([r["error"] for r in subset]); absolute=np.abs(errors)
+  distance_summary.append({"heldout_distance_m":hold_d,"n_call_types":len(subset),"mae":np.mean(absolute),"rmse":np.sqrt(np.mean(errors*errors)),"mean_error":np.mean(errors),"max_absolute_error":np.max(absolute),"domain_relation":subset[0]["domain_relation"],"extrapolation":subset[0]["extrapolation"]})
+ write_csv(tables/"leave_one_distance_error_summary_by_distance.csv",["heldout_distance_m","n_call_types","mae","rmse","mean_error","max_absolute_error","domain_relation","extrapolation"],distance_summary)
+ return rows,summary,distance_summary
+
 def f_exp(d,c,k): return c+(1-c)*np.exp(-k*(np.asarray(d)-4))
 def f_power(d,a,b): return a*np.asarray(d)**(-b)
 def f_log(d,a,b): return a-b*np.log(np.asarray(d)/4)
 MODELS={"asymptotic_exponential":(f_exp,[.2,.01],([0,1e-7],[1,5])),"power_law":(f_power,[1,.1],([1e-6,1e-7],[10,5])),"log_linear":(f_log,[.8,.1],([-2,0],[2,5]))}
 
-def fit_model(name,y):
+def fit_model(name,y,distances=DISTANCES):
  fun,p0,bounds=MODELS[name]
  try:
-  p,_=curve_fit(fun,DISTANCES,y,p0=p0,bounds=bounds,maxfev=20000); pred=fun(DISTANCES,*p); res=y-pred; rss=np.sum(res**2); n=len(y); q=len(p); rmse=np.sqrt(rss/n); tss=np.sum((y-y.mean())**2); r2=1-rss/tss if tss else np.nan; aic=n*np.log(max(rss/n,1e-15))+2*q; aicc=aic+2*q*(q+1)/max(n-q-1,1); bic=n*np.log(max(rss/n,1e-15))+q*np.log(n)
+  distances=np.asarray(distances,float); y=np.asarray(y,float)
+  p,_=curve_fit(fun,distances,y,p0=p0,bounds=bounds,maxfev=20000); pred=fun(distances,*p); res=y-pred; rss=np.sum(res**2); n=len(y); q=len(p); rmse=np.sqrt(rss/n); tss=np.sum((y-y.mean())**2); r2=1-rss/tss if tss else np.nan; aic=n*np.log(max(rss/n,1e-15))+2*q; aicc=aic+2*q*(q+1)/max(n-q-1,1); bic=n*np.log(max(rss/n,1e-15))+q*np.log(n)
   return {"model":name,"params":p,"pred":pred,"resid":res,"rmse":rmse,"r2":r2,"aicc":aicc,"bic":bic,"failed":False}
  except Exception:
-  return {"model":name,"params":np.full(2,np.nan),"pred":np.full(7,np.nan),"resid":np.full(7,np.nan),"rmse":np.nan,"r2":np.nan,"aicc":np.inf,"bic":np.inf,"failed":True}
+  return {"model":name,"params":np.full(2,np.nan),"pred":np.full(len(distances),np.nan),"resid":np.full(len(distances),np.nan),"rmse":np.nan,"r2":np.nan,"aicc":np.inf,"bic":np.inf,"failed":True}
 
-def fit_best(y):
- allfits=[fit_model(n,y) for n in MODELS]; return min(allfits,key=lambda z:z["aicc"]),allfits
+def fit_best(y,distances=DISTANCES):
+ allfits=[fit_model(n,y,distances) for n in MODELS]; return min(allfits,key=lambda z:z["aicc"]),allfits
 
 def threshold_distance(fit,theta):
  if fit["failed"]: return np.nan
@@ -178,7 +213,7 @@ def make_figures(raw,selected,w,figures):
   y=composite(raw,c,w);fit=selected[c];grid=np.geomspace(4,256,120);fun=MODELS[fit["model"]][0];ax.plot(grid,fun(grid,*fit["params"]),label=f"{c} ({fit['model']})");ax.scatter(DISTANCES,y,s=24)
  ax.set_xscale("log",base=2);ax.set_xlabel("Distance (m, first observed 4 m)");ax.set_ylabel("Composite fidelity F(d)");ax.set_ylim(0,1);ax.grid(alpha=.25);ax.legend();fig.tight_layout();fig.savefig(figures/"decay_curves.png",dpi=180);plt.close(fig)
 
-def write_delivery(out,ws,selected,boot_rows,sens_rows):
+def write_delivery(out,ws,selected,boot_rows,sens_rows,holdout_rows,holdout_call_summary,holdout_distance_summary):
  tables=out/"tables"; delivery=out/"DELIVERY_q2.md"
  effective=list(csv.DictReader((tables/"effective_distances.csv").open(encoding="utf-8")))
  distance={(r["call_type"],r["threshold_level"]):float(r["distance_m"]) for r in effective}
@@ -203,6 +238,9 @@ def write_delivery(out,ws,selected,boot_rows,sens_rows):
   "sensitivity_weights_thresholds.csv":"等权、CRITIC 和 ±20% 权重扰动下的距离与名次",
   "summary_by_distance.csv":"叫声×指标×距离的 n、均值、标准差、SE、分位数与范围",
   "weights.csv":"等权和 CRITIC 的三指标权重，和为 1",
+  "leave_one_distance_errors.csv":"逐类别逐距离内部留出误差；留出后重新计算 CRITIC 权重并仅用其余距离拟合/选模",
+  "leave_one_distance_error_summary.csv":"逐类别内部留出误差汇总（MAE、RMSE、偏差和最大绝对误差）",
+  "leave_one_distance_error_summary_by_distance.csv":"逐留出距离汇总误差及训练域内外标识",
  }
  table_index="\n".join(f"| `tables/{p.name}` | {descriptions[p.name]} |" for p in sorted(tables.glob("*.csv")))
  plot_descriptions={
@@ -215,6 +253,8 @@ def write_delivery(out,ws,selected,boot_rows,sens_rows):
  for level in ("potential","general","reliable"):
   rows=[r for r in sens_rows if r["scenario"]=="critic" and r["threshold_level"]==level]
   critic_order[level]=">".join(r["call_type"] for r in sorted(rows,key=lambda r:int(r["rank"])))
+ holdout_call_lines="\n".join(f"| {r['call_type']} | {r['n_holdouts']} | {r['mae']:.4f} | {r['rmse']:.4f} | {r['mean_error']:.4f} | {r['max_absolute_error']:.4f} |" for r in holdout_call_summary)
+ holdout_distance_lines="\n".join(f"| {r['heldout_distance_m']:.0f} | {r['mae']:.4f} | {r['rmse']:.4f} | {r['mean_error']:.4f} | {r['domain_relation']} | {r['extrapolation']} |" for r in holdout_distance_summary)
  text=f"""# Q2 交付单：声音衰减建模与有效通信距离
 
 ## 核心数值结论
@@ -272,6 +312,20 @@ flat 和 mod 的指标均呈显著负 Spearman 趋势，但存在非严格下降
 ### 边界条件与局限性
 
 观测距离只有 4–256 m，超出观测范围的阈值距离依赖模型外推。拟合使用各距离观测均值，重复记录不确定性通过 Bootstrap 传播。未观测的 1 m 点不参与拟合。相关性阈值代表识别情景假设，不能直接解释为已标注的行为识别事件。
+
+## 内部距离留出验证
+
+留一距离检验同时留出同一个距离的 flat、mod、tv 三类叫声和三个相关性指标。每个折只用其余六个距离重新计算 CRITIC 权重、拟合并按 AICc 选择模型，再预测被留出距离。逐类别逐距离结果见 `leave_one_distance_errors.csv`。
+
+| 叫声 | 留出距离数 | MAE | RMSE | 平均误差（预测−观测） | 最大绝对误差 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+{holdout_call_lines}
+
+| 留出距离（m） | MAE | RMSE | 平均误差（预测−观测） | 训练域关系 | 外推 |
+| ---: | ---: | ---: | ---: | --- | --- |
+{holdout_distance_lines}
+
+4 m 和 256 m 留出时分别位于训练域下界之外和上界之外，属于外推。其余距离位于训练域内部。该检验是同一批 raw 记录的内部距离留出，不是独立海试。raw 元数据只能追溯到文件、叫声类别、相关性指标、距离和重复计数层级。结果不包含现场录音身份，也不含心理声学识别标签。
 """
  delivery.write_text(text,encoding="utf-8")
 
@@ -280,8 +334,8 @@ def main():
  if out.exists():shutil.rmtree(out)
  tables,plot_data,figures=out/"tables",out/"plot_data",out/"figures"
  for d in (tables,plot_data,figures):d.mkdir(parents=True,exist_ok=True)
- records,raw,inventory=load_data(root);make_summaries(records,raw,inventory,tables);diagnostics(raw,tables);ws=get_weights(raw,tables);selected=fit_outputs(raw,ws["critic"],tables,plot_data);boot_rows=bootstrap(raw,selected,ws["critic"],tables);sens_rows,_=sensitivity(raw,ws["critic"],tables);make_figures(raw,selected,ws["critic"],figures)
+ records,raw,inventory=load_data(root);make_summaries(records,raw,inventory,tables);diagnostics(raw,tables);ws=get_weights(raw,tables);holdout_rows,holdout_call_summary,holdout_distance_summary=leave_one_distance(raw,tables);selected=fit_outputs(raw,ws["critic"],tables,plot_data);boot_rows=bootstrap(raw,selected,ws["critic"],tables);sens_rows,_=sensitivity(raw,ws["critic"],tables);make_figures(raw,selected,ws["critic"],figures)
  write_csv(plot_data/"composite_profiles.csv",["call_type","distance_m","F_equal","F_critic"],[{"call_type":c,"distance_m":d,"F_equal":composite(raw,c,ws["equal"])[i],"F_critic":composite(raw,c,ws["critic"])[i]} for c in CALL_TYPES for i,d in enumerate(DISTANCES)])
- write_delivery(out,ws,selected,boot_rows,sens_rows)
+ write_delivery(out,ws,selected,boot_rows,sens_rows,holdout_rows,holdout_call_summary,holdout_distance_summary)
  print(f"Q2 complete: records={len(records)}, files={len(FILE_KEYS)}, bootstrap={BOOTSTRAPS}")
 if __name__=="__main__":main()

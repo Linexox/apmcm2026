@@ -1,0 +1,73 @@
+model,call_type,distance_m,context,npenguins,response_ratio,response_probability,p000,source
+joint_softmax,flat,50,after,8.0,0.25,0.16235844768555058,0.35056620925779775,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,50,after,8.0,0.25,0.16507997289492082,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,50,after,8.0,0.5,0.32471689537110116,0.35056620925779775,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,50,after,8.0,0.5,0.33015994578984165,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,50,after,8.0,0.75,0.48707534305665173,0.35056620925779775,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,50,after,8.0,0.75,0.49523991868476247,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,50,after,8.0,1.0,0.6494337907422023,0.35056620925779775,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,50,after,8.0,1.0,0.6603198915796833,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,100,after,8.0,0.25,0.1541832299474109,0.3832670802103564,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,100,after,8.0,0.25,0.1567592129421361,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,100,after,8.0,0.5,0.3083664598948218,0.3832670802103564,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,100,after,8.0,0.5,0.3135184258842722,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,100,after,8.0,0.75,0.4625496898422327,0.3832670802103564,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,100,after,8.0,0.75,0.4702776388264083,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,100,after,8.0,1.0,0.6167329197896436,0.3832670802103564,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,100,after,8.0,1.0,0.6270368517685444,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,150,after,8.0,0.25,0.1529369961976081,0.3882520152095676,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,150,after,8.0,0.25,0.1481262898744862,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,150,after,8.0,0.5,0.3058739923952162,0.3882520152095676,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,150,after,8.0,0.5,0.2962525797489724,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,150,after,8.0,0.75,0.45881098859282426,0.3882520152095676,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,150,after,8.0,0.75,0.4443788696234586,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,flat,150,after,8.0,1.0,0.6117479847904324,0.3882520152095676,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,flat,150,after,8.0,1.0,0.5925051594979448,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,50,after,8.0,0.25,0.1698401201558093,0.3206395193767628,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,50,after,8.0,0.25,0.1728060608723718,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,50,after,8.0,0.5,0.3396802403116186,0.3206395193767628,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,50,after,8.0,0.5,0.3456121217447436,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,50,after,8.0,0.75,0.5095203604674279,0.3206395193767628,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,50,after,8.0,0.75,0.5184181826171154,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,50,after,8.0,1.0,0.6793604806232372,0.3206395193767628,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,50,after,8.0,1.0,0.6912242434894872,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,100,after,8.0,0.25,0.15651228898153802,0.373950844073848,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,100,after,8.0,0.25,0.16485185484361095,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,100,after,8.0,0.5,0.31302457796307603,0.373950844073848,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,100,after,8.0,0.5,0.3297037096872219,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,100,after,8.0,0.75,0.46953686694461405,0.373950844073848,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,100,after,8.0,0.75,0.4945555645308328,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,100,after,8.0,1.0,0.6260491559261521,0.373950844073848,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,100,after,8.0,1.0,0.6594074193744438,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,150,after,8.0,0.25,0.15028840404070598,0.3988463838371761,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,150,after,8.0,0.25,0.15652140007678458,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,150,after,8.0,0.5,0.30057680808141196,0.3988463838371761,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,150,after,8.0,0.5,0.31304280015356917,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,150,after,8.0,0.75,0.45086521212211794,0.3988463838371761,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,150,after,8.0,0.75,0.4695642002303537,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,mod,150,after,8.0,1.0,0.6011536161628239,0.3988463838371761,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,mod,150,after,8.0,1.0,0.6260856003071383,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,50,after,8.0,0.25,0.16871418206750277,0.32514327172998886,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,50,after,8.0,0.25,0.1736691635488628,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,50,after,8.0,0.5,0.33742836413500554,0.32514327172998886,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,50,after,8.0,0.5,0.3473383270977256,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,50,after,8.0,0.75,0.5061425462025083,0.32514327172998886,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,50,after,8.0,0.75,0.5210074906465885,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,50,after,8.0,1.0,0.6748567282700111,0.32514327172998886,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,50,after,8.0,1.0,0.6946766541954512,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,100,after,8.0,0.25,0.1641596486152176,0.3433614055391296,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,100,after,8.0,0.25,0.16576053886100692,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,100,after,8.0,0.5,0.3283192972304352,0.3433614055391296,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,100,after,8.0,0.5,0.33152107772201383,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,100,after,8.0,0.75,0.49247894584565277,0.3433614055391296,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,100,after,8.0,0.75,0.4972816165830207,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,100,after,8.0,1.0,0.6566385944608704,0.3433614055391296,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,100,after,8.0,1.0,0.6630421554440277,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,150,after,8.0,0.25,0.16786567097907168,0.3285373160837133,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,150,after,8.0,0.25,0.15746908517409708,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,150,after,8.0,0.5,0.33573134195814336,0.3285373160837133,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,150,after,8.0,0.5,0.31493817034819416,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,150,after,8.0,0.75,0.503597012937215,0.3285373160837133,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,150,after,8.0,0.75,0.47240725552229124,,Q3 representative_predictions.csv overall response proxy
+joint_softmax,tv,150,after,8.0,1.0,0.6714626839162867,0.3285373160837133,Q3 multinomial_coefficients.csv + exact raw-data standardization
+overall_proxy,tv,150,after,8.0,1.0,0.6298763406963883,,Q3 representative_predictions.csv overall response proxy

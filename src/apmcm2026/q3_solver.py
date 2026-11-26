@@ -32,8 +32,7 @@ try:
     import matplotlib.pyplot as plt
     import numpy as np
     import scipy.stats as stats
-    from scipy.special import expit
-    from sklearn.linear_model import LinearRegression, LogisticRegression
+    from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import (
         accuracy_score,
         balanced_accuracy_score,
@@ -98,6 +97,12 @@ BEHAVIORS: tuple[dict, ...] = (
     {"key": "Approach", "yes": "ApproachYesNo", "latency": "ApproachLatency"},
 )
 
+INTENSITIES: tuple[dict, ...] = (
+    {"behavior": "HeadsUp", "field": "HeadsUpDuration", "unit": "s"},
+    {"behavior": "Vocal", "field": "VocalNcalls", "unit": "calls"},
+    {"behavior": "Approach", "field": "ApproachDuration", "unit": "s"},
+)
+
 
 def write_csv(path: Path, fields: Sequence[str], rows: Iterable[dict]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -132,10 +137,13 @@ def load_playbacks(root: Path) -> list[dict]:
                 "ResponseYesNo": int(row["ResponseYesNo"]),
                 "HeadsUpYesNo": int(row["HeadsUpYesNo"]),
                 "HeadsUpLatency": _f(row["HeadsUpLatency"]),
+                "HeadsUpDuration": _f(row["HeadsUpDuration"]),
                 "ApproachYesNo": int(row["ApproachYesNo"]),
                 "ApproachLatency": _f(row["ApproachLatency"]),
+                "ApproachDuration": _f(row["ApproachDuration"]),
                 "VocalYesNo": int(row["VocalYesNo"]),
                 "VocalLatency": _f(row["VocalLatency"]),
+                "VocalNcalls": _f(row["VocalNcalls"]),
             }
         )
     return rows
@@ -206,6 +214,15 @@ def bootstrap_rate_ci(
     return (float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5)))
 
 
+def bootstrap_paired_difference_ci(
+    differences: np.ndarray, rng: np.random.Generator
+) -> tuple[float, float]:
+    if len(differences) == 0:
+        return (math.nan, math.nan)
+    samples = rng.choice(differences, size=(RATE_BOOTSTRAPS, len(differences)), replace=True)
+    means = samples.mean(axis=1)
+    return float(np.percentile(means, 2.5)), float(np.percentile(means, 97.5))
+
 def fit_logistic(X: np.ndarray, y: np.ndarray) -> LogisticRegression:
     model = LogisticRegression(C=1.0, solver="lbfgs", max_iter=10000)
     model.fit(X, y)
@@ -259,23 +276,50 @@ def cv_binary_metrics(
 
 
 def ols_fit(X: np.ndarray, y: np.ndarray) -> dict:
-    """Ordinary least squares with intercept; returns betas, SE, t, p, R2."""
+    """Ordinary least squares with intercept and prediction diagnostics."""
     n, p = X.shape
     Xd = np.hstack([np.ones((n, 1)), X])
     beta, *_ = np.linalg.lstsq(Xd, y, rcond=None)
     resid = y - Xd @ beta
-    dof = n - (p + 1)
+    dof = n - np.linalg.matrix_rank(Xd)
     s2 = float(resid @ resid) / dof if dof > 0 else math.inf
+    rank = int(np.linalg.matrix_rank(Xd))
     try:
         cov = s2 * np.linalg.inv(Xd.T @ Xd)
         se = np.sqrt(np.diag(cov))
     except np.linalg.LinAlgError:
         se = np.full_like(beta, math.nan)
     tvals = beta / se
-    pvals = 2.0 * (1.0 - stats.t.cdf(np.abs(tvals), dof))
+    pvals = 2.0 * (1.0 - stats.t.cdf(np.abs(tvals), dof)) if dof > 0 else np.full_like(beta, math.nan)
     sst = float((y - y.mean()) @ (y - y.mean()))
     r2 = 1.0 - float(resid @ resid) / sst if sst > 0 else math.nan
-    return {"beta": beta, "se": se, "t": tvals, "p": pvals, "r2": r2, "n": n}
+    return {
+        "beta": beta,
+        "se": se,
+        "t": tvals,
+        "p": pvals,
+        "r2": r2,
+        "rank": rank,
+        "dof": dof,
+        "residuals": resid,
+        "residual_sd": math.sqrt(float(resid @ resid) / dof) if dof > 0 else math.nan,
+        "xtx_pinv": np.linalg.pinv(Xd.T @ Xd),
+        "design": Xd,
+    }
+
+
+def positive_prediction_interval(ols: dict, xrow: np.ndarray) -> tuple[float, float, float]:
+    """Return point and 95% prediction interval for a positive log response."""
+    xd = np.concatenate(([1.0], xrow[0]))
+    projection = ols["design"].T @ np.linalg.pinv(ols["design"].T)
+    if not np.allclose(xd, projection @ xd, rtol=1e-7, atol=1e-8):
+        return (math.nan, math.nan, math.nan)
+    eta = float(xd @ ols["beta"])
+    leverage = float(xd @ ols["xtx_pinv"] @ xd)
+    if ols["dof"] <= 0 or not math.isfinite(ols["residual_sd"]):
+        return (math.exp(eta), math.nan, math.nan)
+    margin = float(stats.t.ppf(0.975, ols["dof"]) * ols["residual_sd"] * math.sqrt(1.0 + leverage))
+    return math.exp(eta), math.exp(eta - margin), math.exp(eta + margin)
 
 
 def response_rate_table(rows: Sequence[dict], tables: Path) -> None:
@@ -368,6 +412,48 @@ def paired_tests(rows: Sequence[dict], tables: Path) -> None:
             {"test": "chi2_calltype", "metric": "dof", "value": dof},
             {"test": "chi2_calltype", "metric": "p_value", "value": chi2_p},
         ],
+    )
+
+def paired_difference_ci(rows: Sequence[dict], tables: Path) -> None:
+    by_exp: dict[int, dict[str, dict]] = {}
+    for row in rows:
+        by_exp.setdefault(row["expID"], {})[row["Type"]] = row
+    metrics = [("overall_response", "ResponseYesNo")] + [
+        (b["key"], b["yes"]) for b in BEHAVIORS
+    ]
+    rng = np.random.default_rng(SEED + 17)
+    output: list[dict] = []
+    for metric, field in metrics:
+        differences = np.asarray(
+            [
+                pair["call"][field] - pair["control"][field]
+                for pair in by_exp.values()
+                if "call" in pair and "control" in pair
+            ],
+            dtype=float,
+        )
+        lo, hi = bootstrap_paired_difference_ci(differences, rng)
+        output.append(
+            {
+                "metric": metric,
+                "n_pairs": len(differences),
+                "estimate_call_minus_control": float(differences.mean()),
+                "bootstrap_ci_low": lo,
+                "bootstrap_ci_high": hi,
+                "method": "paired expID bootstrap percentile 95% CI",
+            }
+        )
+    write_csv(
+        tables / "paired_difference_ci.csv",
+        [
+            "metric",
+            "n_pairs",
+            "estimate_call_minus_control",
+            "bootstrap_ci_low",
+            "bootstrap_ci_high",
+            "method",
+        ],
+        output,
     )
 
 
@@ -591,6 +677,45 @@ def multinomial_model(
     )
     return model, metrics
 
+def cv_positive_log_model(
+    cat: np.ndarray,
+    cont: np.ndarray,
+    values: np.ndarray,
+    positive_mask: np.ndarray,
+    expids: np.ndarray,
+) -> dict[str, tuple[float, float]]:
+    splitter = GroupKFold(n_splits=CV_FOLDS)
+    scores: dict[str, list[float]] = {
+        "log_rmse": [],
+        "log_mae": [],
+        "backtransformed_rmse": [],
+        "backtransformed_mae": [],
+    }
+    for train, test in splitter.split(cat, groups=expids):
+        train_pos = train[positive_mask[train]]
+        test_pos = test[positive_mask[test]]
+        if len(train_pos) <= np.linalg.matrix_rank(np.hstack([np.ones((len(train_pos), 1)), cat[train_pos], cont[train_pos]])):
+            continue
+        mean, std = standardize_stats(cont[train])
+        x_train = build_X(cat[train_pos], cont[train_pos], mean, std)
+        x_test = build_X(cat[test_pos], cont[test_pos], mean, std)
+        if len(test_pos) == 0:
+            continue
+        fit = ols_fit(x_train, np.log(values[train_pos]))
+        pred_log = np.concatenate([np.ones((len(x_test), 1)), x_test], axis=1) @ fit["beta"]
+        observed_log = np.log(values[test_pos])
+        scores["log_rmse"].append(float(np.sqrt(np.mean((pred_log - observed_log) ** 2))))
+        scores["log_mae"].append(float(np.mean(np.abs(pred_log - observed_log))))
+        pred = np.exp(pred_log)
+        observed = values[test_pos]
+        scores["backtransformed_rmse"].append(float(np.sqrt(np.mean((pred - observed) ** 2))))
+        scores["backtransformed_mae"].append(float(np.mean(np.abs(pred - observed))))
+    return {
+        metric: (float(np.mean(values_)), float(np.std(values_)))
+        for metric, values_ in scores.items()
+        if values_
+    }
+
 
 def two_part_latency(
     rows: Sequence[dict],
@@ -606,6 +731,7 @@ def two_part_latency(
     latency_coef_rows: list[dict] = []
     summary_rows: list[dict] = []
     metrics_rows: list[dict] = []
+    diagnostics_rows: list[dict] = []
     terms = ("Intercept",) + FEATURES
 
     models: dict[str, dict] = {}
@@ -667,6 +793,46 @@ def two_part_latency(
                     "p_value": ols["p"][i],
                 }
             )
+        positive_mask = np.asarray(
+            [
+                r[b["yes"]] == 1 and r[b["latency"]] is not None and r[b["latency"]] > 0
+                for r in rows
+            ],
+            dtype=bool,
+        )
+        latency_values = np.asarray(
+            [r[b["latency"]] if r[b["latency"]] is not None else math.nan for r in rows],
+            dtype=float,
+        )
+        cv_positive = cv_positive_log_model(cat, cont, latency_values, positive_mask, expids)
+        metrics_rows.extend(
+            {
+                "behavior": key,
+                "component": "positive_latency",
+                "metric": metric,
+                "mean": values[0],
+                "std": values[1],
+                "cv_scheme": "5-fold GroupKFold by expID; positive latency only",
+            }
+            for metric, values in cv_positive.items()
+        )
+        residuals = ols["residuals"]
+        diagnostics_rows.append(
+            {
+                "behavior": key,
+                "component": "positive_latency",
+                "n": len(residuals),
+                "rank": ols["rank"],
+                "dof": ols["dof"],
+                "residual_mean_log": float(np.mean(residuals)),
+                "residual_sd_log": ols["residual_sd"],
+                "residual_mae_log": float(np.mean(np.abs(residuals))),
+                "residual_rmse_log": float(np.sqrt(np.mean(residuals**2))),
+                "residual_q025_log": float(np.percentile(residuals, 2.5)),
+                "residual_q975_log": float(np.percentile(residuals, 97.5)),
+                "residual_skew_log": float(stats.skew(residuals)) if len(residuals) >= 3 else math.nan,
+            }
+        )
         summary_rows.append(
             {
                 "behavior": key,
@@ -712,7 +878,340 @@ def two_part_latency(
         ["behavior", "component", "metric", "mean", "std", "cv_scheme"],
         metrics_rows,
     )
+    write_csv(
+        tables / "latency_residual_diagnostics.csv",
+        [
+            "behavior",
+            "component",
+            "n",
+            "rank",
+            "dof",
+            "residual_mean_log",
+            "residual_sd_log",
+            "residual_mae_log",
+            "residual_rmse_log",
+            "residual_q025_log",
+            "residual_q975_log",
+            "residual_skew_log",
+        ],
+        diagnostics_rows,
+    )
     return models
+
+
+def conditional_intensity_models(
+    rows: Sequence[dict],
+    cat: np.ndarray,
+    cont: np.ndarray,
+    mean: np.ndarray,
+    std: np.ndarray,
+    tables: Path,
+) -> dict:
+    X = build_X(cat, cont, mean, std)
+    expids = np.asarray([r["expID"] for r in rows])
+    terms = ("Intercept",) + FEATURES
+    coefficient_rows: list[dict] = []
+    summary_rows: list[dict] = []
+    metric_rows: list[dict] = []
+    models: dict[str, dict] = {}
+    behavior_by_key = {b["key"]: b for b in BEHAVIORS}
+
+    for intensity in INTENSITIES:
+        key = intensity["behavior"]
+        behavior = behavior_by_key[key]
+        response_mask = np.asarray([r[behavior["yes"]] == 1 for r in rows], dtype=bool)
+        positive_mask = np.asarray(
+            [
+                response_mask[i] and r[intensity["field"]] is not None and r[intensity["field"]] > 0
+                for i, r in enumerate(rows)
+            ],
+            dtype=bool,
+        )
+        values = np.asarray(
+            [r[intensity["field"]] if r[intensity["field"]] is not None else math.nan for r in rows],
+            dtype=float,
+        )
+        positive_idx = np.flatnonzero(positive_mask)
+        positive_values = values[positive_idx]
+        ols = ols_fit(X[positive_idx], np.log(positive_values))
+        for i, term in enumerate(terms):
+            coefficient_rows.append(
+                {
+                    "behavior": key,
+                    "unit": intensity["unit"],
+                    "term": term,
+                    "coefficient": ols["beta"][i],
+                    "se": ols["se"][i],
+                    "t_value": ols["t"][i],
+                    "p_value": ols["p"][i],
+                    "rank": ols["rank"],
+                    "estimable": int(ols["rank"] == len(ols["beta"])),
+                }
+            )
+        cv = cv_positive_log_model(cat, cont, values, positive_mask, expids)
+        metric_rows.extend(
+            {
+                "behavior": key,
+                "component": "positive_intensity",
+                "metric": metric,
+                "mean": values_[0],
+                "std": values_[1],
+                "cv_scheme": "5-fold GroupKFold by expID; positive intensity among responders only",
+            }
+            for metric, values_ in cv.items()
+        )
+
+        relation_idx = [
+            i
+            for i in positive_idx
+            if rows[i][behavior["latency"]] is not None
+        ]
+        relation_intensity = values[relation_idx]
+        relation_latency = np.asarray([rows[i][behavior["latency"]] for i in relation_idx], dtype=float)
+        if len(relation_idx) >= 2:
+            relation = stats.spearmanr(relation_intensity, relation_latency)
+            rho, rho_p = float(relation.statistic), float(relation.pvalue)
+        else:
+            rho = rho_p = math.nan
+        summary_rows.append(
+            {
+                "behavior": key,
+                "unit": intensity["unit"],
+                "n_response": int(response_mask.sum()),
+                "n_positive_intensity": len(positive_idx),
+                "n_intensity_missing_response": int(
+                    sum(response_mask[i] and rows[i][intensity["field"]] is None for i in range(len(rows)))
+                ),
+                "n_intensity_zero_response": int(
+                    sum(response_mask[i] and rows[i][intensity["field"]] == 0 for i in range(len(rows)))
+                ),
+                "median_positive_intensity": float(np.median(positive_values)),
+                "geometric_mean_positive_intensity": float(np.exp(np.mean(np.log(positive_values)))),
+                "q025_positive_intensity": float(np.percentile(positive_values, 2.5)),
+                "q975_positive_intensity": float(np.percentile(positive_values, 97.5)),
+                "onset_relation_n": len(relation_idx),
+                "spearman_rho_intensity_vs_onset_latency": rho,
+                "spearman_p_value": rho_p,
+                "relation_definition": "positive intensity and non-NA onset latency among responders",
+                "conditioning": "behavior YesNo=1 and intensity>0",
+            }
+        )
+        models[key] = {"intensity": ols, "unit": intensity["unit"]}
+
+    write_csv(
+        tables / "intensity_coefficients.csv",
+        [
+            "behavior",
+            "unit",
+            "term",
+            "coefficient",
+            "se",
+            "t_value",
+            "p_value",
+            "rank",
+            "estimable",
+        ],
+        coefficient_rows,
+    )
+    write_csv(
+        tables / "intensity_summary.csv",
+        [
+            "behavior",
+            "unit",
+            "n_response",
+            "n_positive_intensity",
+            "n_intensity_missing_response",
+            "n_intensity_zero_response",
+            "median_positive_intensity",
+            "geometric_mean_positive_intensity",
+            "q025_positive_intensity",
+            "q975_positive_intensity",
+            "onset_relation_n",
+            "spearman_rho_intensity_vs_onset_latency",
+            "spearman_p_value",
+            "relation_definition",
+            "conditioning",
+        ],
+        summary_rows,
+    )
+    write_csv(
+        tables / "intensity_model_metrics.csv",
+        ["behavior", "component", "metric", "mean", "std", "cv_scheme"],
+        metric_rows,
+    )
+    return models
+
+def state_anchor_predictions(
+    model: LogisticRegression,
+    npenguins_median: float,
+    mean: np.ndarray,
+    std: np.ndarray,
+    tables: Path,
+) -> None:
+    anchor_rows: list[dict] = []
+    for call_type in ("flat", "mod", "tv", "control"):
+        type_call = 0.0 if call_type == "control" else 1.0
+        for distance in (50.0, 100.0, 150.0):
+            xrow = feature_row("after", type_call, call_type, distance, npenguins_median, mean, std)
+            probabilities = model.predict_proba(xrow)[0]
+            for j, state in enumerate(STATES):
+                anchor_rows.append(
+                    {
+                        "call_type": call_type,
+                        "distance_m": int(distance),
+                        "state": state,
+                        "probability": float(probabilities[j]),
+                    }
+                )
+    write_csv(
+        tables / "state_anchors.csv",
+        ["call_type", "distance_m", "state", "probability"],
+        anchor_rows,
+    )
+    control = {
+        (int(row["distance_m"]), row["state"]): float(row["probability"])
+        for row in anchor_rows
+        if row["call_type"] == "control"
+    }
+    contrast_rows = []
+    for row in anchor_rows:
+        if row["call_type"] == "control":
+            continue
+        contrast_rows.append(
+            {
+                "call_type": row["call_type"],
+                "distance_m": row["distance_m"],
+                "state": row["state"],
+                "call_probability": row["probability"],
+                "control_probability": control[(row["distance_m"], row["state"])],
+                "call_minus_control": row["probability"] - control[(row["distance_m"], row["state"])],
+            }
+        )
+    write_csv(
+        tables / "state_anchor_contrasts.csv",
+        [
+            "call_type",
+            "distance_m",
+            "state",
+            "call_probability",
+            "control_probability",
+            "call_minus_control",
+        ],
+        contrast_rows,
+    )
+
+
+def representative_condition_extensions(
+    rows: Sequence[dict],
+    latency_models: dict,
+    intensity_models: dict,
+    npenguins_median: float,
+    mean: np.ndarray,
+    std: np.ndarray,
+    tables: Path,
+) -> None:
+    latency_rows: list[dict] = []
+    intensity_rows: dict[tuple[str, float], dict] = {}
+    distances = (50.0, 100.0, 150.0)
+    for call_type in ("flat", "mod", "tv", "control"):
+        type_call = 0.0 if call_type == "control" else 1.0
+        for distance in distances:
+            xrow = feature_row("after", type_call, call_type, distance, npenguins_median, mean, std)
+            wide = {
+                "context": "after",
+                "call_type": call_type,
+                "distance_m": int(distance),
+                "npenguins": int(npenguins_median),
+            }
+            def finite_or_blank(value: float) -> float | str:
+                return value if math.isfinite(value) else ""
+
+            for behavior in BEHAVIORS:
+                key = behavior["key"]
+                p = float(latency_models[key]["presence"].predict_proba(xrow)[0, 1])
+                point, low, high = positive_prediction_interval(latency_models[key]["latency"], xrow)
+                report = point if p >= REPORTABLE_RESPONSE_THRESHOLD and math.isfinite(point) else "无响应"
+                latency_rows.append(
+                    {
+                        "context": "after",
+                        "call_type": call_type,
+                        "distance_m": int(distance),
+                        "npenguins": int(npenguins_median),
+                        "behavior": key,
+                        "response_probability": p,
+                        "positive_latency_pred_s": finite_or_blank(point),
+                        "positive_latency_pi_low_s": finite_or_blank(low),
+                        "positive_latency_pi_high_s": finite_or_blank(high),
+                        "reported_latency": report,
+                        "conditioning": "positive latency among behavior responders",
+                    }
+                )
+                wide[f"{key}_response_probability"] = p
+                intensity = intensity_models[key]
+                intensity_point, intensity_low, intensity_high = positive_prediction_interval(
+                    intensity["intensity"], xrow
+                )
+                intensity_field = next(
+                    item["field"] for item in INTENSITIES if item["behavior"] == key
+                )
+                wide[f"{intensity_field}_conditional_pred"] = finite_or_blank(intensity_point)
+                wide[f"{intensity_field}_pi_low"] = finite_or_blank(intensity_low)
+                wide[f"{intensity_field}_pi_high"] = finite_or_blank(intensity_high)
+                wide[f"{intensity_field}_reported"] = (
+                    intensity_point
+                    if p >= REPORTABLE_RESPONSE_THRESHOLD and math.isfinite(intensity_point)
+                    else "无响应"
+                )
+                wide[f"{intensity_field}_unit"] = intensity["unit"]
+            intensity_rows[(call_type, distance)] = wide
+
+    write_csv(
+        tables / "latency_prediction_intervals.csv",
+        [
+            "context",
+            "call_type",
+            "distance_m",
+            "npenguins",
+            "behavior",
+            "response_probability",
+            "positive_latency_pred_s",
+            "positive_latency_pi_low_s",
+            "positive_latency_pi_high_s",
+            "reported_latency",
+            "conditioning",
+        ],
+        latency_rows,
+    )
+    intensity_fields = [
+        "context",
+        "call_type",
+        "distance_m",
+        "npenguins",
+        "HeadsUp_response_probability",
+        "HeadsUpDuration_conditional_pred",
+        "HeadsUpDuration_pi_low",
+        "HeadsUpDuration_pi_high",
+        "HeadsUpDuration_reported",
+        "HeadsUpDuration_unit",
+        "Vocal_response_probability",
+        "VocalNcalls_conditional_pred",
+        "VocalNcalls_pi_low",
+        "VocalNcalls_pi_high",
+        "VocalNcalls_reported",
+        "VocalNcalls_unit",
+        "Approach_response_probability",
+        "ApproachDuration_conditional_pred",
+        "ApproachDuration_pi_low",
+        "ApproachDuration_pi_high",
+        "ApproachDuration_reported",
+        "ApproachDuration_unit",
+    ]
+    write_csv(
+        tables / "representative_intensity_predictions.csv",
+        intensity_fields,
+        intensity_rows.values(),
+    )
+
 
 
 def feature_row(
@@ -784,9 +1283,9 @@ def representative_predictions(
                     "heads_up_resp_pred": int(probs["HeadsUp"] >= REPORTABLE_RESPONSE_THRESHOLD),
                     "vocal_resp_pred": int(probs["Vocal"] >= REPORTABLE_RESPONSE_THRESHOLD),
                     "approach_resp_pred": int(probs["Approach"] >= REPORTABLE_RESPONSE_THRESHOLD),
-                    "heads_up_latency_pred": latencies["HeadsUp"] if latencies["HeadsUp"] is not None else "",
-                    "vocal_latency_pred": latencies["Vocal"] if latencies["Vocal"] is not None else "",
-                    "approach_latency_pred": latencies["Approach"] if latencies["Approach"] is not None else "",
+                    "heads_up_latency_pred": latencies["HeadsUp"] if latencies["HeadsUp"] is not None else "无响应",
+                    "vocal_latency_pred": latencies["Vocal"] if latencies["Vocal"] is not None else "无响应",
+                    "approach_latency_pred": latencies["Approach"] if latencies["Approach"] is not None else "无响应",
                 }
             )
     write_csv(
@@ -950,118 +1449,195 @@ def write_delivery(
     mean: np.ndarray,
     std: np.ndarray,
 ) -> None:
-    rate_rows = list(csv.DictReader((tables / "response_rate.csv").open(encoding="utf-8")))
+    def read_rows(name: str) -> list[dict]:
+        with (tables / name).open(encoding="utf-8") as handle:
+            return list(csv.DictReader(handle))
+
+    def fnum(value: str) -> float:
+        return float(value)
+
+    rate_rows = read_rows("response_rate.csv")
     rate = {(r["group"], r["label"]): r for r in rate_rows}
-    paired = list(csv.DictReader((tables / "paired_tests.csv").open(encoding="utf-8")))
-    def pv(name): return next((r["value"] for r in paired if r["metric"] == name), "")
-    coefs = list(csv.DictReader((tables / "logistic_overall_coefficients.csv").open(encoding="utf-8")))
-    lat_summary = list(csv.DictReader((tables / "latency_model_summary.csv").open(encoding="utf-8")))
-    reps = list(csv.DictReader((tables / "representative_predictions.csv").open(encoding="utf-8")))
+    paired = read_rows("paired_tests.csv")
+    coefs = read_rows("logistic_overall_coefficients.csv")
+    lat_summary = read_rows("latency_model_summary.csv")
+    intensity_metrics = read_rows("intensity_model_metrics.csv")
+    reps = read_rows("representative_predictions.csv")
+    anchors = read_rows("state_anchors.csv")
+    contrasts = read_rows("state_anchor_contrasts.csv")
+    pair_diffs = read_rows("paired_difference_ci.csv")
+    intensity_summary = read_rows("intensity_summary.csv")
+    latency_metrics = read_rows("latency_model_metrics.csv")
+    latency_diag = read_rows("latency_residual_diagnostics.csv")
 
-    call_rate = float(rate[("Type", "call")]["rate"])
-    ctrl_rate = float(rate[("Type", "control")]["rate"])
-    call_ci = (float(rate[("Type", "call")]["wilson_ci_low"]), float(rate[("Type", "call")]["wilson_ci_high"]))
-    ctrl_ci = (float(rate[("Type", "control")]["wilson_ci_low"]), float(rate[("Type", "control")]["wilson_ci_high"]))
+    def paired_value(test: str, metric: str) -> str:
+        return next(r["value"] for r in paired if r["test"] == test and r["metric"] == metric)
 
-    coef_lines = []
-    for c in coefs:
-        coef_lines.append(
-            f"| {c['term']} | {float(c['coefficient']):.3f} | {float(c['odds_ratio']):.3f} "
-            f"({float(c['bootstrap_ci_low_or']):.2f}–{float(c['bootstrap_ci_high_or']):.2f}) | {c['interpretation']} |"
+    call_rate = fnum(rate[("Type", "call")]["rate"])
+    ctrl_rate = fnum(rate[("Type", "control")]["rate"])
+    call_ci = (
+        fnum(rate[("Type", "call")]["wilson_ci_low"]),
+        fnum(rate[("Type", "call")]["wilson_ci_high"]),
+    )
+    ctrl_ci = (
+        fnum(rate[("Type", "control")]["wilson_ci_low"]),
+        fnum(rate[("Type", "control")]["wilson_ci_high"]),
+    )
+    type_coef = next(c for c in coefs if c["term"] == "Type_call")
+    coef_lines = "\n".join(
+        f"| {c['term']} | {fnum(c['coefficient']):.3f} | {fnum(c['odds_ratio']):.3f} "
+        f"({fnum(c['bootstrap_ci_low_or']):.2f}–{fnum(c['bootstrap_ci_high_or']):.2f}) | {c['interpretation']} |"
+        for c in coefs
+    )
+
+    def lat_cell(value: str) -> str:
+        return "无响应" if value in ("", "无响应") else f"{fnum(value):.2f}"
+
+    rep_lines = "\n".join(
+        f"| {r['call_type']} | {r['distance_m']} | {fnum(r['heads_up_prob']):.3f} | "
+        f"{lat_cell(r['heads_up_latency_pred'])} | {fnum(r['vocal_prob']):.3f} | "
+        f"{lat_cell(r['vocal_latency_pred'])} | {fnum(r['approach_prob']):.3f} | "
+        f"{lat_cell(r['approach_latency_pred'])} |"
+        for r in reps
+        if r["call_type"] in ("flat", "mod", "tv")
+    )
+
+    anchor_map = {
+        (r["call_type"], int(r["distance_m"]), r["state"]): fnum(r["probability"])
+        for r in anchors
+    }
+    state_lines = "\n".join(
+        "| "
+        + " | ".join(
+            [call_type, str(distance)]
+            + [f"{anchor_map[(call_type, distance, state)]:.3f}" for state in STATES]
         )
-
-    required = [r for r in reps if r["call_type"] in ("flat", "mod", "tv")]
-    def lat_cell(v):
-        return "无响应" if v == "" else f"{float(v):.2f}"
-    rep_lines = []
-    for r in required:
-        rep_lines.append(
-            f"| {r['call_type']} | {r['distance_m']} | {float(r['heads_up_prob']):.3f} | {lat_cell(r['heads_up_latency_pred'])} | "
-            f"{float(r['vocal_prob']):.3f} | {lat_cell(r['vocal_latency_pred'])} | {float(r['approach_prob']):.3f} | {lat_cell(r['approach_latency_pred'])} |"
-        )
+        + " |"
+        for call_type in ("flat", "mod", "tv", "control")
+        for distance in (50, 100, 150)
+    )
+    contrast_max = max(contrasts, key=lambda r: abs(fnum(r["call_minus_control"])))
+    intensity_lines = "\n".join(
+        f"| {r['behavior']} | {r['unit']} | {r['n_positive_intensity']} | "
+        f"{fnum(r['median_positive_intensity']):.2f} | "
+        f"{fnum(r['q025_positive_intensity']):.2f}–{fnum(r['q975_positive_intensity']):.2f} | "
+        f"{fnum(r['spearman_rho_intensity_vs_onset_latency']):.3f} | {r['onset_relation_n']} |"
+        for r in intensity_summary
+    )
+    intensity_cv_lines = "\n".join(
+        f"| {r['behavior']} | {r['metric']} | {fnum(r['mean']):.3f} | {fnum(r['std']):.3f} |"
+        for r in intensity_metrics
+    )
+    cv_lines = "\n".join(
+        f"| {r['behavior']} | {r['metric']} | {fnum(r['mean']):.3f} | {fnum(r['std']):.3f} |"
+        for r in latency_metrics
+        if r["component"] == "positive_latency"
+    )
+    diagnostic_lines = "\n".join(
+        f"| {r['behavior']} | {r['n']} | {r['rank']} | {r['dof']} | "
+        f"{fnum(r['residual_rmse_log']):.3f} | {fnum(r['residual_skew_log']):.3f} |"
+        for r in latency_diag
+    )
+    pair_lines = "\n".join(
+        f"| {r['metric']} | {fnum(r['estimate_call_minus_control']):.3f} | "
+        f"{fnum(r['bootstrap_ci_low']):.3f}–{fnum(r['bootstrap_ci_high']):.3f} |"
+        for r in pair_diffs
+    )
 
     text = f"""# Q3 交付单：海上回放实验的行为响应建模
 
 ## 核心数值结论
 
-- **总体响应率**：自然 call 的 ResponseYesNo 率为 {call_rate:.3f}（n=139，Wilson 95% CI {call_ci[0]:.3f}–{call_ci[1]:.3f}），control 为 {ctrl_rate:.3f}（n=139，{ctrl_ci[0]:.3f}–{ctrl_ci[1]:.3f}）。McNemar 精确检验 p={float(pv('exact_p_value')):.3e}，Fisher 精确检验 OR={float(pv('odds_ratio')):.2f}。
-- **分类差异**：CallType 分组下 flat/mod/tv/control 的响应率分别为 {float(rate[('CallType','flat')]['rate']):.3f}/{float(rate[('CallType','mod')]['rate']):.3f}/{float(rate[('CallType','tv')]['rate']):.3f}/{float(rate[('CallType','control')]['rate']):.3f}，卡方检验 p={float(pv('p_value')):.3e}。
-- **总体响应 logistic**：5 折分组交叉验证（GroupKFold 按 expID，保持 call/control 配对同折）ROC-AUC={overall_metrics['auc_mean']:.3f}±{overall_metrics['auc_std']:.3f}，balanced accuracy={overall_metrics['balanced_accuracy_mean']:.3f}。Type_call（自然叫声相对 control）的 OR={float(next(c for c in coefs if c['term']=='Type_call')['odds_ratio']):.2f}。
-- **行为组合（8 状态）**：control 仅出现 无响应/仅抬头/仅发声 三种状态（概率 0.871/0.094/0.036），从不靠近；call 覆盖全部 8 种状态。统一 multinomial logistic 样本内 accuracy={mult_metrics['in_sample_accuracy']:.3f}、log-loss={mult_metrics['in_sample_log_loss']:.3f}。
-- **两部分延迟模型**：对 HeadsUp/Vocal/Approach 分别拟合 响应概率(logistic)+log(延迟)(OLS)。观测中位延迟为 {', '.join(f"{r['behavior']}={float(r['median_observed_latency']):.1f}s" for r in lat_summary)}，正延迟样本数为 {', '.join(f"{r['behavior']}={r['n_latency_positive']}" for r in lat_summary)}。
+- **总体响应率**：自然 call 为 {call_rate:.3f}（n={rate[("Type", "call")]["n"]}，Wilson 95% CI {call_ci[0]:.3f}–{call_ci[1]:.3f}），control 为 {ctrl_rate:.3f}（n={rate[("Type", "control")]["n"]}，{ctrl_ci[0]:.3f}–{ctrl_ci[1]:.3f}）；139 个配对 expID 的 McNemar 精确 p={fnum(paired_value("mcnemar_call_vs_control", "exact_p_value")):.3e}。
+- **总体模型**：5 折 `GroupKFold(expID)` ROC-AUC={overall_metrics["auc_mean"]:.3f}±{overall_metrics["auc_std"]:.3f}，balanced accuracy={overall_metrics["balanced_accuracy_mean"]:.3f}；`Type_call` OR={fnum(type_coef["odds_ratio"]):.2f}，bootstrap 95% CI {fnum(type_coef["bootstrap_ci_low_or"]):.2f}–{fnum(type_coef["bootstrap_ci_high_or"]):.2f}。
+- **8 状态联合模型**：g=8，状态字符串顺序为 HeadsUp–Vocal–Approach；样本内 accuracy={mult_metrics["in_sample_accuracy"]:.3f}，log-loss={mult_metrics["in_sample_log_loss"]:.3f}。`state_anchors.csv` 给出 Context=after、Npenguins=8、50/100/150 m、flat/mod/tv/control 的 96 个模型概率。
+- **配对差**：总体 ResponseYesNo 的 call−control 差为 {fnum(next(r for r in pair_diffs if r["metric"] == "overall_response")["estimate_call_minus_control"]):.3f}，bootstrap 95% CI 为 {fnum(next(r for r in pair_diffs if r["metric"] == "overall_response")["bootstrap_ci_low"]):.3f}–{fnum(next(r for r in pair_diffs if r["metric"] == "overall_response")["bootstrap_ci_high"]):.3f}；HeadsUp/Vocal/Approach 的可估计配对差见 `paired_difference_ci.csv`。
+| 配对指标 | call−control | bootstrap 95% CI |
+| --- | ---: | ---: |
+{pair_lines}
 
-## 数据口径与实验设计
+## 数据口径、编码与证据边界
 
-- 样本共 {summary['n_rows']} 行 = {summary['n_expids']} 个 expID 的完全配对（每个 expID 各含 call 与 control 一次）。响应率 CI、系数 bootstrap 和 5 折 GroupKFold 均按 expID 簇处理，McNemar 检验使用同一配对表。
-- Npenguins 全样本中位数为 {int(summary['npenguins_median'])}（范围 {int(summary['npenguins_min'])}–{int(summary['npenguins_max'])}）；Distance 观测值为 {summary['distance_values']} m。
-- 稀疏性：Approach 阳性仅 23 例，8 状态中 仅靠近/抬头+靠近/发声+靠近 的 n 分别为 1/3/5，其 multinomial 系数不稳定，见文末局限。
+- 数据为 {summary["n_rows"]} 行、{summary["n_expids"]} 个 expID，call/control 完全配对；Npenguins 中位数为 {summary["npenguins_median"]:.0f}，Distance 单位为 m，latency 与 duration 单位为 s，VocalNcalls 单位为次。
+- 总体 logistic 和三项行为概率使用 pooled 设计：Context 参考 after，CallType 参考 tv（control 由 `Type_call=0` 表示），Distance/Npenguins 使用全样本 z 分数。系数 bootstrap、响应率 bootstrap、配对差 bootstrap 都按 expID 重抽样；验证折按 expID 分组。
+- `Approach` 阳性仅 {next(r for r in lat_summary if r["behavior"] == "Approach")["n_response"]} 例；观测 8 状态计数为 000/001/010/011/100/101/110/111 = 170/1/34/5/23/3/28/14。含 Approach 的稀疏状态和 control 下未观测的靠近状态不支持稳定的单项系数显著性结论。
+- 联合模型的类型间比较是条件预测对比，不是随机化处理效应；50–150 m 的 anchor 是模型外推/插值结果，不能替代该距离每个叫声类型的完整观测配对。
 
-## 预测变量编码与模型
+## 统一 8 状态 anchor 概率
 
-预测设计矩阵采用满秩嵌套编码，同时纳入 Type 与 CallType 且无共线性：
+下表为 `state_anchors.csv` 的宽表摘录；完整长表仍保留三位状态字符串和单一 `probability` 字段。
 
-- Context_commuting、Context_searching（参考水平 after）
-- Type_call（自然叫声相对 control）
-- CallType_flat、CallType_mod（自然叫声内，参考水平 tv）
-- Distance_z、Npenguins_z（z 标准化：Distance 均值 {mean[0]:.1f}±{std[0]:.1f} m，Npenguins 均值 {mean[1]:.1f}±{std[1]:.1f}）
+| CallType | Distance (m) | 000 | 001 | 010 | 011 | 100 | 101 | 110 | 111 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+{state_lines}
 
-**总体响应 logistic**：`logit(P(Response=1)) = β₀ + βᵀx`，x 为上述 7 列。系数与 OR（bootstrap 95% CI）：
+以自然叫声相对 control 的最大绝对 anchor 差为例，{contrast_max["call_type"]} 在 {contrast_max["distance_m"]} m 的状态 {contrast_max["state"]} 差值为 {fnum(contrast_max["call_minus_control"]):.3f}；各状态、各距离的差值见 `state_anchor_contrasts.csv`。这些概率由同一个 g=8 multinomial logistic 产生，稀疏状态的数值应作为方向性/情景化证据。
+
+## 总体 logistic 系数
+
+`logit(P(Response=1)) = β₀ + βᵀx`，完整系数、OR 和 expID bootstrap 区间：
 
 | 项 | 系数 | OR (95% CI) | 解释 |
 | --- | ---: | ---: | --- |
-{chr(10).join(coef_lines)}
+{coef_lines}
 
-**统一 multinomial logistic**：8 状态 y∈{{000,…,111}}，`P(y=k) ∝ exp(α_k + β_kᵀx)`，预测变量同上（含 Type、CallType、Context、Distance、Npenguins）。完整 8×8 系数见 `multinomial_coefficients.csv`。
+## 两部分延迟模型与正延迟预测区间
 
-**两部分延迟模型**（对 HeadsUp、Vocal、Approach 各一套）：
+对每个行为先拟合响应概率，再在 `YesNo=1` 且 `latency>0` 的样本上拟合 `log(latency)`；NA 和 0 不进入正延迟回归。正延迟观测中位数：{", ".join(f"{r['behavior']}={fnum(r['median_observed_latency']):.1f}s" for r in lat_summary)}。`latency_prediction_intervals.csv` 给出每个代表条件的正延迟点预测及 log-scale OLS 95% prediction interval 回变换后的秒数；`reported_latency` 仍按响应概率 0.5 门槛写“无响应”。
 
-1. 响应概率：`logit(P(行为=1)) = β₀ + βᵀx`；
-2. 正延迟：`log(latency) = γ₀ + γᵀx + ε`，仅使用该行为 YesNo=1 且 latency>0 的样本；NA 与 0 延迟不参与对数回归。
+| 条件 | 预测误差 | 均值 | SD |
+| --- | --- | ---: | ---: |
+{cv_lines}
 
-## 代表性预测表（Npenguins=中位数，Context=after）
+| 行为 | n | rank | dof | log 残差 RMSE | log 残差偏度 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+{diagnostic_lines}
 
-| 叫声 | 距离(m) | P(抬头) | 抬头延迟 | P(发声) | 发声延迟 | P(靠近) | 靠近延迟 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-{chr(10).join(rep_lines)}
+Approach 的正延迟设计秩受 call-only 阳性样本限制；不可识别的单项参数不报告显著性。残差诊断仅描述全样本正延迟 OLS，不宣称替代混合模型或后验诊断。
 
-完整数值（含 control 参考与各概率）见 `tables/representative_predictions.csv`。代表性表固定 `Context=after`，因为题目只指定了群体规模中位数和三个距离。延迟列中“无响应”按预测响应概率 < {REPORTABLE_RESPONSE_THRESHOLD:.1f} 或该叫声×情境没有正延迟样本判定；**这不代表受试个体未感知声音刺激**，仅表示未观察到/未预测到可计数的行为响应。
+## 强度统计、起始延迟关系与代表性条件
 
-## 文件索引与作图指南
+强度模型不把事后强度作为事前输入。每项强度只在对应行为已发生且强度>0 的记录上拟合 `log(intensity)`；NA 与 0 分开计数。起始延迟关系为同一响应记录中完整 onset latency 与正强度的 Spearman 关联，不是因果效应。
 
-| 文件 | 内容 |
+| 行为 | 单位 | 正强度 n | 条件中位数 | 经验 95% 区间 | Spearman rho | 关系 n |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+{intensity_lines}
+
+| 行为 | 条件强度验证误差 | 均值 | SD |
+| --- | --- | ---: | ---: |
+{intensity_cv_lines}
+
+`representative_intensity_predictions.csv` 提供 after、Npenguins=8、Distance=50/100/150 m、flat/mod/tv/control 的条件强度预测、正强度预测区间、响应概率和“无响应”标签。强度数值均是“给定该行为响应”的条件预测；“无响应”不等于未感知声音刺激。
+
+## 原有与新增口径
+
+- 原有 `representative_predictions.csv` 字段保持兼容，继续报告三项行为概率与起始延迟；其延迟展示规则不改。
+- 新增 `state_anchors.csv`：统一 g=8 模型在固定代表条件下的八状态概率，字段固定为 `call_type,distance_m,state,probability`。
+- 新增 `state_anchor_contrasts.csv`、`paired_difference_ci.csv`：分别用于类型间组合概率差与配对 call−control 差区间。
+- 新增 `latency_prediction_intervals.csv`、`latency_residual_diagnostics.csv`：补充正延迟预测区间、按 expID 留出误差和残差诊断。
+- 新增 `intensity_summary.csv`、`intensity_coefficients.csv`、`intensity_model_metrics.csv`、`representative_intensity_predictions.csv`：补充三项强度的条件统计、可复现预测和分组验证。
+
+## 文件索引
+
+| 文件 | 用途 |
 | --- | --- |
-| `tables/data_summary.csv` | 样本规模、expID 配对、Npenguins/Distance 范围 |
-| `tables/response_rate.csv` | Type/CallType 分组响应率及 Wilson/bootstrap 95% CI |
-| `tables/paired_tests.csv` | McNemar 配对检验、Fisher 精确检验、CallType 卡方 |
-| `tables/logistic_overall_coefficients.csv` | 总体响应 logistic 系数、OR、bootstrap CI |
-| `tables/logistic_overall_metrics.csv` | 5 折 CV 的 AUC、balanced accuracy |
-| `tables/behavior_logistic_coefficients.csv` | HeadsUp/Vocal/Approach 响应概率 logistic 系数与 OR |
-| `tables/latency_coefficients.csv` | 三行为 log(延迟) OLS 系数、SE、t、p |
-| `tables/latency_model_summary.csv` | 各行为阳性数、正延迟样本数、观测中位/几何均值延迟、R² |
-| `tables/latency_missingness.csv` | 按行为和是否响应汇总 NA、0 与正延迟，NA 未被当作 0 |
-| `tables/latency_model_metrics.csv` | 三个行为响应概率部分的按 expID 分组交叉验证指标 |
-| `tables/state_distribution.csv` | 8 状态观测概率及 bootstrap 95% CI |
-| `tables/state_predicted_distribution.csv` | 8 状态观测 vs 模型预测概率（call/control） |
-| `tables/multinomial_coefficients.csv` | 8 状态 multinomial 系数矩阵 |
-| `tables/multinomial_metrics.csv` | multinomial 样本内 accuracy 与 log-loss |
-| `tables/representative_predictions.csv` | 代表性条件预测表（含概率、延迟） |
-
-| 文件 | 横纵轴 | 推荐图表 |
-| --- | --- | --- |
-| `plot_data/response_rate.csv` | 横轴 CallType，纵轴响应率 | 带误差棒柱状图 |
-| `plot_data/state_distribution.csv` | 横轴 8 状态，纵轴概率 | 分组柱状图（call/control） |
-| `plot_data/response_prob_distance.csv` | 横轴距离，纵轴响应概率 | 折线图 |
-| `plot_data/latency_distance.csv` | 横轴距离，纵轴延迟 | 分面折线图 |
-
-## 局部异常与敏感性规律
-
-- Approach 响应率极低（call 内 n=23/139），其 logistic 与延迟系数 SE 大，预测在 50–150 m 区间多数为“无响应”。
-- HeadsUp 存在 9 例 latency=0 的即时响应，未进入 log(latency) 回归。
-- control 在三种距离下均未出现靠近行为，因此 8 状态中任何含 Approach 的状态在 control 组观测概率为 0。
+| `tables/state_anchors.csv` | Q4/Q3 共同使用的 g=8 条件状态概率接口 |
+| `tables/state_anchor_contrasts.csv` | flat/mod/tv 相对 control 的逐状态概率差 |
+| `tables/paired_difference_ci.csv` | expID 配对 call−control bootstrap 95% CI |
+| `tables/latency_prediction_intervals.csv` | 正延迟点预测与 95% prediction interval |
+| `tables/latency_residual_diagnostics.csv` | 正延迟 log OLS 残差诊断 |
+| `tables/intensity_summary.csv` | 三项强度的条件分布与 onset 关联 |
+| `tables/intensity_coefficients.csv` | 条件强度 log OLS 系数；不可识别项保留 NA |
+| `tables/intensity_model_metrics.csv` | 条件强度按 expID 分组留出误差 |
+| `tables/representative_intensity_predictions.csv` | 代表条件强度点预测、区间及“无响应”标签 |
+| `tables/representative_predictions.csv` | 原有兼容的响应概率/起始延迟表 |
+| `tables/multinomial_coefficients.csv` | g=8 统一 multinomial 系数 |
+| `tables/multinomial_metrics.csv` | g=8 accuracy/log-loss |
+| `figures/*.png` 与 `plot_data/*.csv` | 已有 Q3 图件及逐点坐标 |
 
 ### 边界条件与局限性
 
-logistic 采用汇聚样本（pooled）估计，expID 的配对仅在系数 bootstrap 与 McNemar 检验中显式处理，未拟合 expID 随机效应的混合模型，因此系数 SE 可能低估组内相关性。multinomial 的 仅靠近/抬头+靠近/发声+靠近 状态样本极少（n≤5），其系数不可靠。代表性预测固定 Context=after、Npenguins=中位数，且延迟按预测响应概率 0.5 阈值给出，不同 Context 与群体规模会改变绝对值。延迟模型假设 log(latency) 服从线性正态，未做残差诊断扩展。
+总体和行为 logistic 是 pooled 模型，未估计 expID 随机截距；multinomial 稀疏状态的系数与 anchor 概率不适合当作稳定显著性证据。正延迟区间是 log-OLS 的条件 prediction interval，不含“是否响应”的不确定性，也没有把回变换偏差校正成总体均值。强度与 onset 的相关性受响应筛选、样本量和观测机制影响；不可识别的参数不作显著性推断。
 """
     (out / "DELIVERY_q3.md").write_text(text, encoding="utf-8")
 
@@ -1081,11 +1657,14 @@ def main() -> None:
     summary = data_summary(rows, tables)
     response_rate_table(rows, tables)
     paired_tests(rows, tables)
+    paired_difference_ci(rows, tables)
     state_distribution(rows, tables, plot_data)
 
     overall_model, overall_metrics = overall_logistic(rows, cat, cont, y_overall, mean, std, tables)
     mult_model, mult_metrics = multinomial_model(rows, cat, cont, mean, std, tables)
     latency_models = two_part_latency(rows, cat, cont, mean, std, tables)
+    intensity_models = conditional_intensity_models(rows, cat, cont, mean, std, tables)
+    state_anchor_predictions(mult_model, summary["npenguins_median"], mean, std, tables)
 
     representative_predictions(
         rows,
@@ -1096,6 +1675,15 @@ def main() -> None:
         std,
         tables,
         plot_data,
+    )
+    representative_condition_extensions(
+        rows,
+        latency_models,
+        intensity_models,
+        summary["npenguins_median"],
+        mean,
+        std,
+        tables,
     )
     make_figures(tables, plot_data, figures)
     write_delivery(out, tables, summary, overall_metrics, mult_metrics, mean, std)
