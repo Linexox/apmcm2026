@@ -198,19 +198,19 @@
 
 \subsection{识别阈值、保真度折减与可响应比例}
 
-\Fig{fig:q4-sensitivity} 和 \Tab{tab:q4-sensitivity} 均只取联合八状态主模型；每行仅改变所列参数，其余保持典型条件。表中单元格为“联合半径 / 期望响应数”。
+\Fig{fig:q4-sensitivity} 使用 \source{q4}{sensitivity_profiles.csv} 的双模型曲线：图中同时展示 \texttt{joint\_softmax} 主模型与 \texttt{overall\_proxy} reference；\Tab{tab:q4-sensitivity} 只报告 \texttt{joint\_softmax} 主模型，每行仅改变所列参数，其余保持典型条件。表中单元格为“联合半径 / 期望响应数”，旧代理不进入表内数值或排序结论。
 
 \begin{figure}[htbp]
  \centering
  \includegraphics[width=\linewidth,height=.68\textheight,keepaspectratio]{../../q4/figures/sensitivity_radii.png}
- \caption{Primary joint-softmax radius under response-ratio, fidelity-threshold, and fidelity-decline scenarios.}
+\caption{Dual-model sensitivity figure: joint-softmax primary and overall-proxy reference under response-ratio, fidelity-threshold, and fidelity-decline scenarios.}
  \label{fig:q4-sensitivity}
 \end{figure}
 
 \begin{table}[htbp]
  \centering
  \small
- \caption{Primary joint-softmax sensitivity of radius in metres and model-expected responders. Each call column reports radius / count.}
+\caption{Primary joint-softmax sensitivity table: radius in metres and model-expected responders. Each call column reports radius / count; overall-proxy values are excluded and retained only as figure reference.}
  \label{tab:q4-sensitivity}
  \begin{tabular}{llrrr}
   \toprule

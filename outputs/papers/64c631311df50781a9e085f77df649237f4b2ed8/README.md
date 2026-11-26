@@ -12,7 +12,7 @@ for pass in 1 2 3; do
 done
 ```
 
-本轮从无缓存开始实际执行三遍 XeLaTeX，三遍均退出 `0`，最终生成 **59 页 A4 PDF**。`main.aux` 中有 **17 个 Figure label**、**45 个 Table label**；17 幅图包括 16 张既有 Q1--Q4 raster figure 与 1 幅 Chapter 2 原生 LaTeX 架构图。PDF 文本可检索到 **8 个 `[MISSING_VALUE]`**；末遍无未解析引用、`Overfull`/`Underfull`、缺字或 fatal error。完成检查后已删除 `main.aux`、`main.toc`、`main.out`、`main.log` 等编译缓存，仅保留 PDF 与源文件。
+本轮从无缓存开始实际执行三遍 XeLaTeX，三遍均退出 `0`，最终生成 **60 页 A4 PDF**。`main.aux` 中有 **17 个 Figure label**、**45 个 Table label**；17 幅图包括 16 张既有 Q1--Q4 raster figure 与 1 幅 Chapter 2 原生 LaTeX 架构图。PDF 文本可检索到 **8 个 `[MISSING_VALUE]`**；末遍无未解析引用、`Overfull`/`Underfull`、缺字或 fatal error。完成检查后已删除 `main.aux`、`main.toc`、`main.out`、`main.log` 等编译缓存，仅保留 PDF 与源文件。
 
 ## 写作与数值口径
 
@@ -20,6 +20,7 @@ done
 - 所有统计数字只取当前 `outputs/q1/`--`outputs/q4/` 交付报告及其 CSV；不从图像坐标反推数字，不新增实验。
 - 方法参数以已提交的 `src/apmcm2026/q*_solver.py` 和正式题目/数据字典为准。Q3 的响应率 Bootstrap 先筛 `Type`/`CallType` 子集，再在子集内按 `expID` 抽样；系数 Bootstrap 对全体 `expID` 的 call/control 整对重抽。二者都保留交付表规定的随机种子和重复次数。
 - Q4 以八状态联合 softmax 的 `B_joint = r(1-P_000)` 为主模型；旧总体响应代理只作参照，不覆盖联合结果。默认 `g=8`、`context=after`、`r=1` 时，联合半径为 flat/mod/tv `54.8/119.7/141.8 m`，模型期望响应数为 `5.16/4.90/5.34`。
+- Q4 的敏感性表只报告 `joint_softmax` 主模型；`sensitivity_radii.png` 同时展示 `joint_softmax` 与 `overall_proxy` reference 双模型曲线，`sensitivity_profiles.csv` 含两组各 33 行。旧代理仅作图中参照，不进入表格数值或主模型排序结论。
 - Q2 与 Q3 是并列证据分支，只在 Q4 的模型输出接口汇合，不逐行连接记录。
 
 ## 图件与坐标索引
@@ -31,7 +32,7 @@ done
 | Q1 | `acoustic_distributions.png`, `confusion_matrices.png`, `feature_ranking.png`, `model_metrics.png`, `pca_scatter.png`, `playback_response_rates.png`, `propagation_correlations.png` | matching names in `../../q1/plot_data/` |
 | Q2 | `decay_curves.png` | `decay_curves.csv` |
 | Q3 | `latency_distance.png`, `response_prob_distance.png`, `response_rate.png`, `state_distribution.png` | matching names in `../../q3/plot_data/` |
-| Q4 | `index_profiles.png`, `ranking_stability.png`, `sensitivity_radii.png`, `state_probability_profiles.png` | matching names in `../../q4/plot_data/` |
+| Q4 | `index_profiles.png`, `ranking_stability.png`, `sensitivity_radii.png` (dual-model/reference), `state_probability_profiles.png` | matching names in `../../q4/plot_data/`; `sensitivity_profiles.csv` contains both model series |
 
 ## 需人工确认的 `[MISSING_VALUE]`
 
