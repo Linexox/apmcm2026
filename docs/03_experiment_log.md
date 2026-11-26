@@ -72,3 +72,11 @@
 - 典型结果：`g=8, Context=after, r=1, theta_F=0.5, I*=0.5` 时 flat/mod/tv 综合有效半径为 54.8/119.7/141.8 m，半径处预期响应数为 5.26/5.17/5.08，排名 tv>mod>flat。
 - 情景结果：`theta_F=0.6` 排名 mod>tv>flat，`theta_F=0.7` 排名 mod>flat>tv；全距离保真度下降 20% 后排名 mod>tv>flat。`r=0.25` 时三类叫声均在 4 m 未过 `I*`。
 - 产物：`outputs/q4/DELIVERY_q4.md`；9 个 Q4 tables CSV；3 个 plot_data CSV；3 个 PNG figures。
+
+## 补证与联合模型（2026-11-26）
+
+- Q1 补证：在同一 `StratifiedKFold(5, shuffle=True, random_state=2026)`、折内中位数填补和 RF 配置下，8 特征 Macro-F1=0.889，同时去除 F02 与 PulseRate 后 Macro-F1=0.495；新增 `outputs/q1/tables/ablation_fold_metrics.csv`、`ablation_summary.csv`、`sample_fold_assignment.csv`、`pca_loadings.csv` 和 `pca_explained_variance.csv`。F02/PulseRate 的结构性缺失使其重要性不能直接解释为物理声学可分性。
+- Q2 补证：每次同步留出一个距离，训练距离内重新计算 CRITIC 权重并拟合/选模，输出 `leave_one_distance_errors.csv`（21 行）及 `leave_one_distance_error_summary.csv`（3 行）。flat/mod/tv 留出 RMSE=0.129785/0.168078/0.178570；这是内部距离留出，不是独立海上传播验证。
+- Q3 补证：新增八状态条件锚点、类型对比、配对响应率差、强度统计、正延迟预测区间和残差诊断。call-control 配对响应率差=0.518，Bootstrap 95% CI=[0.432,0.604]；HeadsUp/Vocal/Approach 条件强度中位数=19 s/3 calls/32 s，正延迟 log-RMSE=0.708/0.826/0.729。强度条件于行为已发生，NA 未转为 0。
+- Q4 更新：以 Q3 八状态 softmax 的 `B_joint=r(1-P000)` 替代总体响应代理作为主行为分量。`g=8`、`Context=after`、`r=1` 下联合模型有效半径 flat/mod/tv=54.8/119.7/141.8 m，半径处期望响应数=5.16/4.90/5.34；`g×B_joint` 是群体期望，不是个体观测计数。噪声下降情景只作用于 Q2 保真度，没有实测噪声到响应概率的因果估计。
+- 论文归档：补证基线为 `64c631311df50781a9e085f77df649237f4b2ed8`；论文目录为 `outputs/papers/64c631311df50781a9e085f77df649237f4b2ed8/`；最终论文快照 commit=`05e64e5bd920f013af1e8c125365fd7e2c2f30b1`。XeLaTeX 三遍验证生成 60 页 PDF，17 个 Figure label、45 个 Table label、7 个章末 Registry、8 个 `[MISSING_VALUE]`，编译缓存已清除。
