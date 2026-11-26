@@ -1,0 +1,251 @@
+\documentclass[UTF8,11pt,a4paper,oneside,openany,fontset=fandol]{ctexrep}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{graphicx,booktabs,array,tabularx,multirow}
+\usepackage{placeins}
+\usepackage[hidelinks,unicode]{hyperref}
+\ctexset{chapter={name={Chapter\space,},number=\arabic{chapter},aftername=\quad,
+  format=\raggedright\Large\bfseries},section={format=\raggedright\large\bfseries}}
+\renewcommand{\figurename}{Figure}
+\renewcommand{\tablename}{Table}
+\numberwithin{equation}{chapter}
+\setlength{\emergencystretch}{2em}
+\renewcommand{\arraystretch}{1.12}
+\newcommand{\Fig}[1]{Figure~\ref{#1}}
+\newcommand{\Tab}[1]{Table~\ref{#1}}
+\DeclareRobustCommand{\source}[2]{\allowbreak\texttt{#1}/\nolinkurl{tables/#2}\allowbreak}
+\newcommand{\missing}[1]{\mbox{[MISSING\_VALUE:} #1]}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\newenvironment{registryframe}
+  {\par\medskip\noindent\begin{minipage}{\linewidth}\small}
+  {\end{minipage}\par}
+\newcommand{\PaperTitle}{非洲企鹅海面声学通信：叫声识别、传播保真度、回放响应与保护情景}
+\hypersetup{pdftitle={\PaperTitle},pdfsubject={2026 APMCM Problem C}}
+
+\begin{document}
+\begin{titlepage}
+\centering
+\vspace*{0.16\textheight}
+{\Large 2026 APMCM Problem C\par}
+\vspace{2em}
+{\huge\bfseries \PaperTitle\par}
+\vspace{2em}
+{\large 中文论文初稿\par}
+\end{titlepage}
+
+\chapter*{摘要}
+\addcontentsline{toc}{chapter}{摘要}
+非洲企鹅（\textit{Spheniscus demersus}）在海面觅食时，视觉联系易受浪面和能见度限制；即使声音传播到接收端，结构保存和可观察响应也不必同步。本文依次回答叫声能否从声学特征区分、结构相似性能保留多远、回放能否引发可见行为，以及如何把这些证据转化为噪声管理情景。
+
+对平直型（\texttt{flat}）、调制型（\texttt{mod}）和双声型（\texttt{tv}）的 $108$ 条自然录音，先区分声学指标不可定义与常规缺失，再用秩检验和分类模型交叉佐证。随机森林分层五折验证的宏平均 F1、平衡准确率和多类 ROC-AUC 分别为 $0.8892$、$0.8863$、$0.9418$；第二基频、脉冲率和第一基频排名前三，但结构性缺失也可提供类别线索。传播分析以 $4\,\mathrm{m}$ 为首个观测距离，用 CRITIC 联合语谱图、振幅谱与振幅包络相关性，三类对数线性模型均按 AICc 胜出。潜在识别阈值为 $0.5$ 时，三类距离依次为 $54.8$、$119.7$、$141.8\,\mathrm{m}$；严格阈值为 $0.7$ 时调制型最远，为 $21.9\,\mathrm{m}$。距离不确定性由 $1000$ 次 Bootstrap 表示。
+
+在 $139$ 个实验编号的 $278$ 条配对回放记录中，自然叫声与对照的总体响应率为 $0.6475$ 和 $0.1295$，配对 McNemar 精确检验 $p=7.748\times10^{-20}$。总体响应模型按实验编号分组验证，ROC-AUC 为 $0.832\pm0.031$，平衡准确率为 $0.780$。三种可见行为构成八个组合状态；两部分模型分别估计动作发生概率和正延迟，不把没有动作解释为没有感知。最后，Q4 以八状态联合 softmax 的 $B_{\mathrm{joint}}=r(1-P_{000})$、保真度、情境指数与独立保真度门槛确定半径。在群体规模为 $8$、情境为 \texttt{after}、$r=1$ 的默认场景下，flat/mod/tv 的联合有效半径为 $54.8/119.7/141.8\,\mathrm{m}$，模型期望响应数为 $5.16/4.90/5.34$；当各距离保真度下调 $20\%$ 时，半径为 $24.0/41.4/34.1\,\mathrm{m}$。据此提出优先保护高利用觅食水域、分情境管理船舶活动并用同步声学与行为监测验证措施。阈值、响应比例及噪声降幅是情景设定，不是个体听阈或法定缓冲区边界。
+
+\noindent\textbf{关键词：}非洲企鹅；海面声学；声学保真度；配对回放；行为组合；噪声情景
+\clearpage
+\tableofcontents
+
+\chapter{Problem Background}\label{chap:background}
+非洲企鹅在岸上繁殖与休息，到近岸海域觅食。海面个体间距离快速变化，风浪、浪面遮挡和能见度会使视觉信号间断。海面叫声因而可能帮助个体维持联系、定位同伴或形成觅食群体。赛题的自然录音、传播录音与配对回放分别提供发送端、传播通道及接收端的不同证据。本文不以种群预测数值作为模型输入，也不由这些实验直接估计种群变化。赛题说明与数据记录仅用于界定研究背景和文件来源\cite{problem,data}。
+
+这类通信的关键并不是给所有叫声指定一个固定的“能听多远”。平直、调制和双声的结构会影响信号在距离增加后还保留哪些特征；相同的保真度也可能对应不同的可观察行为。抬头可作为定向或者警觉的行为线索，发声可能表示应答，靠近更直接涉及位置改变和移动成本；这些都是功能假说，不是对单次回放的动机标注。另一方面，船舶活动与风浪可能抬高环境噪声并掩蔽声纹，其影响还依赖信号结构、时空重叠与群体所处情境。故本文把物理相似性、行为表达和保护决策分别建模，再通过明确的接口组合。
+
+\begin{registryframe}
+\begin{verbatim}
+## Section Symbol & Output Registry
+CallType [category]: flat | mod | tv
+Type [category]: natural call | control sound
+Distance [m]: separation from sound source to receiver
+Outputs: sender, propagation channel, and receiver as separate evidence;
+         ecological hypotheses about contact, orientation, and approach.
+\end{verbatim}
+\end{registryframe}
+
+\chapter{Problem Restatement and Modeling Framework}\label{chap:framework}
+\section{Problem Restatement \& Decomposition}
+\begin{description}
+  \item[问题一：叫声表型。] 按叫声类型描述时长、频率与脉冲率，保留结构缺失；检验可比较的分布差异，训练分类器并解释判别维度。
+  \item[问题二：传播通道。] 将三个不同尺度的相关性指标合成一个保真度，比较各类衰减曲线；按潜在、一般和可靠识别门槛报告距离与不确定性。
+  \item[问题三：行为表达。] 以实验编号为配对单位比较自然叫声和对照，估计总体响应、动作组合和各动作的正延迟；在指定距离和群体规模下报告预测。
+  \item[问题四：联合评估。] 在明确的群体规模和行为情境下结合声学与行为证据，以双门槛估算可达半径与预期响应规模；分别扰动识别阈值、退化幅度、指数权重及可响应比例。
+\end{description}
+
+\section{Overall Modeling Framework}
+问题一提供类型标签及其声学表型证据，指出哪些频谱和时间结构值得在传播实验中进一步追踪。问题二和问题三使用各自的实验记录：前者拟合类型对应的保真度曲线，后者以八状态 multinomial softmax 估计总体动作组合、单行为发生概率、正延迟和强度条件模型。问题四采用同一类型标签连接这两条证据线，把问题二的曲线参数与问题三的八状态锚点、情境效应带入情景指数；主行为分量使用 $B_{\mathrm{joint}}=r(1-P_{000})$，旧总体 ResponseYesNo 仅作参照。它不把自然录音的逐条声学特征赋给回放记录，也不把不同模型的边际概率相加成联合概率。
+
+\Fig{fig:framework} 把 Q2 的声学传播与 Q3 的配对回放画成并列证据。两者独立拟合，不按实验编号、录音编号或原始行连接；Q4 只在叫声类别与距离所定义的情景上汇合两条证据的模型输出，不把相同距离当作样本匹配键。
+\begin{figure}[htbp]
+\centering\small
+\setlength{\unitlength}{1mm}
+\begin{picture}(150,89)
+  \put(37,73){\framebox(76,14){\shortstack[c]{\textbf{Q1: Call acoustics (Data01)}\\Feature profiles and classification}}}
+  \put(75,73){\line(0,-1){4}}
+  \put(0,62){\makebox(150,7){Shared call-type vocabulary only}}
+  \put(75,62){\line(0,-1){4}}
+  \put(35,58){\line(1,0){80}}
+  \put(35,58){\vector(0,-1){4}}
+  \put(115,58){\vector(0,-1){4}}
+  \put(0,36){\framebox(70,18){\shortstack[c]{\textbf{Q2: Propagation (Data03--11)}\\Separate acoustic recordings\\Fidelity curve and distance thresholds}}}
+  \put(80,36){\framebox(70,18){\shortstack[c]{\textbf{Q3: Playback (Data02)}\\Separate paired trials\\Response and context estimates}}}
+  \put(35,36){\line(0,-1){11}}
+  \put(115,36){\line(0,-1){11}}
+  \put(36,29){\makebox(36,5)[l]{Fidelity output}}
+  \put(114,29){\makebox(0,5)[r]{Behavior and context output}}
+  \put(35,25){\line(1,0){80}}
+  \put(75,25){\vector(0,-1){7}}
+  \put(35,3){\framebox(80,15){\shortstack[c]{\textbf{Q4: Scenario integration}\\Communication index, radius, and sensitivity}}}
+\end{picture}
+\caption{Overall modeling architecture. The two evidence branches meet at model outputs, not at individual records.}
+\label{fig:framework}
+\end{figure}
+
+证据按用途分层：观测统计描述样本；交叉验证度量既定样本内的预测泛化；Bootstrap 区间表示相应重抽样口径下的波动；情景比较回答改变输入假设后模型会如何响应。本文只转录四问交付单及其统计表的实证数字，保留相应精度\cite{deliverq1,deliverq2,deliverq3,deliverq4}；方法配置依据已提交求解器，测量定义和单位依据赛题及其数据发布者的方法文档\cite{problem,fieldmethods}。不同表中同一估计量的末位差别通过展示精度处理；当叙述和明细表列明确不一致时采用带统计量标签的 CSV，并说明差异。图中坐标文件只作追溯，不用于补报任何统计量。
+
+\section{General Assumptions}
+\begin{enumerate}
+  \item 三类标签在各数据源中的定义一致，但录音样本、传播重复和回放实验不视为逐行匹配。分类反映现有录音与标注口径，不把类别识别准确率解释为企鹅的识别率。
+  \item 传播相关性描述相对参考声的结构相似度，不代替接收声压、信噪比或动物心理物理阈值。单调函数概括传播趋势，允许观测均值局部回升；阈值由情景定义。
+  \item 同一实验的自然与对照回放并非独立实验。成对检验、分组交叉验证和回归系数的整对重抽样保留这层依赖；边际率的重抽样只限目标子集。汇聚回归的点估计未加入实验随机效应。
+  \item 可计数动作是感知之后可能出现的输出。响应未记录、即时响应和行为未发生对应不同记录语义；没有动作不能证明受试对象没有听见。
+  \item 综合评分用于对给定情景做相对比较。只有在声明的搜索范围与群体、情境、阈值条件下才能解释半径；外加的保真度扰动不是实测噪声水平，也不自动改变行为子模型。
+\end{enumerate}
+
+\section{Global Notation}
+\Tab{tab:notation} 区分观测变量、模型输出与控制情景参数。下文用下标表示对象类型或行为类，带帽量表示拟合或预测。指数和概率均为无量纲；频率、时长只在对应数值段按量纲解释。
+\begin{table}[htbp]
+\centering\small
+\caption{Global notation, units, and domains}\label{tab:notation}
+\begin{tabularx}{\linewidth}{@{}l l L@{}}
+\toprule
+Symbol & Unit & Dimension, domain, and interpretation \\
+\midrule
+$c$ & Categorical & Scalar natural-call label in \{flat, mod, tv\}; control is a separate playback type. \\
+$d$ & m & Positive scalar source--receiver distance; supported domains are model specific. \\
+$g$ & individuals & Positive scalar count of penguins observed in a playback group. \\
+$s$ & Categorical & Scalar playback context in \{after, commuting, searching\}. \\
+$Y$ & Dimensionless & Binary trial-level overall response in $\{0,1\}$. \\
+$(H,V,A)$ & Dimensionless & Three binary indicators: head raise, vocalize, and approach. \\
+$T$ & s & Nonnegative scalar onset latency for a recorded action; only $T>0$ enters the log-latency fit. \\
+$F$ & Dimensionless & Scalar fidelity score; clipped to $[0,1]$ for joint scenario modeling. \\
+$B_{\mathrm{joint}},B_{\mathrm{proxy}},C,I$ & Dimensionless & Joint behavior component, old overall-response reference, context factor, and joint index. \\
+$\theta,\theta_F,I^*$ & Dimensionless & Scenario thresholds in $[0,1]$: fidelity in Problem 2, hard fidelity in Problem 4, and joint-index cutoff. \\
+$r,\delta$ & Dimensionless & Scalars in $[0,1]$: externally responsive fraction and proportional loss of fidelity. \\
+$R_c$ & m & Nonnegative scalar effective radius for natural-call class $c$; search bounds apply. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Data Overview \& Preprocessing}
+三套数据应按不同的观测单位分析，而不是合成一个样本表。\Tab{tab:data} 给出实际用于建模的单位和范围，数字分别来自 \source{q1}{data_inventory.csv}、\source{q3}{data_summary.csv} 和 \source{q2}{data_inventory.csv}；传播有效长表为 \source{q2}{propagation_long.csv}。不同表中的原矩阵行数和有效相关性长表行数不是同一统计单位。
+\begin{table}[htbp]
+\centering\small
+\caption{Datasets, analysis units, and model inputs}\label{tab:data}
+\begin{tabularx}{\linewidth}{@{}l L L@{}}
+\toprule
+Dataset & Analysis unit and coverage & Inputs and endpoint \\
+\midrule
+Data01 & Natural acoustic recording; $n=108$ (flat $44$, mod $40$, tv $24$) & Duration, frequency and pulse features; CallType as the class label \\
+Data02 & Playback trial; $278$ records in $139$ paired expIDs; distance $5$--$200$ m & Stimulus type, call type, distance, group size and context; response, action state and latency \\
+Data03--Data11 & Correlation record by metric, call type and distance; $17{,}550$ valid long-format rows & Spectrogram, amplitude spectrum and envelope correlations; observations at $4,8,16,32,64,128,256$ m \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+自然声学表保留实测与缺失计数；描述统计只对可用值计算，分类填补参数在各训练折估计。传播表按叫声、指标、观测距离对齐后在单元内求均值，保留重复记录以支持重抽样；文件名中的参考声距离不作为额外观测点。回放记录保留 \texttt{expID} 及各行为的独立记录，连续变量标准化以便解释系数，类别变量采用带参考组的嵌套编码。对于延迟，未响应记录与即时响应不会被用作正延迟。问题四只使用已交付的参数与代表性预测结果，不对原始实验再次拟合。
+\FloatBarrier
+
+\begin{registryframe}
+\begin{verbatim}
+## Section Symbol & Output Registry
+c, s [category]: natural call type, playback context
+d, R_c [m]: source--receiver distance, effective radius
+g [birds]: observed group size; Y, H, V, A [0/1]: response indicators
+T [s]: action onset latency; F, B_joint, B_proxy, C, I [unitless]: model outputs
+theta, theta_F, I*, r, delta [unitless]: scenario controls
+Output: Q2 and Q3 feed Q4 through model outputs, never through row joins.
+\end{verbatim}
+\end{registryframe}
+
+\input{q1.tex}
+\input{q2.tex}
+\input{q3.tex}
+\input{q4.tex}
+\FloatBarrier
+
+\chapter{Integrated Discussion and Conservation Implications}\label{chap:discussion}
+\section{Integrated Discussion}
+\textbf{可分类性、远距保真度和高可靠识别是三个不同的结论。} 随机森林的宏平均 F1 为 $0.8892$，但公平消融在相同五折划分下显示，去除 F02 与 PulseRate 后宏平均 F1 为 $0.4946$；因此全特征优势混合了可测性协议与声学数值的贡献。\Tab{tab:summary} 将这一结果与传播距离并列：在较宽松的门槛，双声型的优势与其拟合衰减较慢一致；在严格门槛，调制型凭更高的近端拟合保真度且衰减慢于平直型，保住最远的合格距离。振幅包络的 CRITIC 权重最高，表明它在这批测量中的变化与非冗余信息较多，并不表示企鹅按同一权重使用时间线索。
+
+\textbf{接收端最一致的结果是自然叫声与对照的差异，不是三种自然叫声的功能排序。} 配对响应率差为 $0.518$，Bootstrap 95\% CI 为 $0.432$--$0.604$；八状态锚点显示自然叫声提高多种含发声状态的模型概率，但这些是固定情景条件预测，不是随机化处理效应。状态 110 的 flat 系数 $1.085199$ 是八个 \texttt{CallType\_flat} 系数中的最大值，固定其余协变量时从 tv 改为 flat 会提高该状态概率；不提供显著性结论。不能以总体响应率的点估计推断三种自然叫声的专属用途，也不把靠近提高写成觅食成功提高。
+
+\textbf{默认半径由物理门槛控制，行为分量改用八状态联合概率。} 在 $g=8$、\texttt{after}、$r=1$ 的默认条件下，联合模型半径仍为 flat/mod/tv $54.8/119.7/141.8\,\mathrm{m}$，但对应期望响应数为 $5.16/4.90/5.34$；旧总体响应代理的 $5.26/5.17/5.08$ 只作参考。响应比例降低时，联合行为项可成为实际限制；改变噪声情景或阈值仍可能反转叫声排名。$20\%$ 保真度下降时联合模型半径为 $24.0/41.4/34.1\,\mathrm{m}$，排序为 mod、tv、flat；该下降只作用于 Q2 保真度，不是实测噪声到行为的因果映射。
+
+\section{Model Evaluation (Weaknesses)}
+\subsection{证据强项}
+配对设计与不一致对检验给出最直接的刺激比较。分层验证与训练折内填补保护分类评估不被全样本预处理污染；回放按实验编号划折，降低同一配对横跨训练与测试产生的信息共享。传播模型同时合成三种互补的声纹相关性，阈值反函数将拟合参数转成可交流的距离；区间与权重情景又把重复变异和设计假设分开报告。几何指数提供简洁的量纲对齐，硬门槛让行为代理不能补偿过低保真度。各模块的位置明确，后续可用新的校准或外部验证替换对应证据，而无需改写整个指标体系。
+
+\subsection{边界条件与局限性}
+\begin{description}
+  \item[录音与分类。] 第二基频与脉冲率的缺失携带类型结构，也可能携带特定的标注或检测习惯。只有按独立录音个体、地点或海况留出的评估才能检验迁移；当前图中的二维主成分仅用于描述。若同一鸟贡献多个录音，普通分层划折不消除个体相关。
+  \item[传播与观测。] 相关性不测声压阈值，远端残差也显示光滑模型不能复现每一距离的波动。传播重抽样区间反映现有重复和拟合口径，不外推到未采样海况或不同声源响度。回放观测域为 $5$--$200\,\mathrm{m}$，而综合搜索为 $4$--$256\,\mathrm{m}$；总体响应曲线的三个模型锚点只覆盖 $50$--$150\,\mathrm{m}$。曲线出现在锚点外不等于存在现场响应测量。
+  \item[行为与外推。] 汇聚回归未拟合实验或个体随机效应；稀有组合的 softmax 概率不能作为精确事件率。条件正延迟和条件强度与是否响应是不同目标，不能把未过报告阈值的整行解释为未感知。即使试次层面的 $B_{\mathrm{joint}}$ 可靠，也缺少个体身份与重复响应信息验证 $gB_{\mathrm{joint}}$ 的个体数量解释。
+  \item[综合与情景。] 八状态 $P_{000}$ 补集进入 $B_{\mathrm{joint}}$，情境效应又经赔率归一化进入 $C$；这是指数设计，不是独立重复测量。阈值、噪声扰动和可响应比例由场景给定；传播距离的区间不能直接当作综合半径的区间，后者还依赖联合行为曲线及其与传播曲线的联合不确定性。
+\end{description}
+
+\section{Protection Recommendations}
+\subsection{管理措施}
+\textbf{先识别觅食热点，再设动态避让窗口。} 将企鹅群体位置、时段化觅食活动和 AIS 航迹叠置，在高利用水域试行季节性低速或绕行；优先减少船舶高峰与企鹅觅食时段的重合。\Tab{tab:summary} 的默认半径可作为布置声学测线和检查覆盖的参考尺度，不能直接转成固定退让距离。对观光船、工程船和拖网作业分别记录船型、航速、距离与频带暴露，优先维护噪声异常的设备与螺旋桨，再比较管控前后及相邻对照水域。速度措施应以当地实测频带噪声与穿越时间为依据，而不是假定所有船型减速都会减少累积暴露。
+
+\textbf{用声场变化触发干预，用独立观测检验恢复。} 在热点及其参照水域建立海况分层的噪声基线，针对风浪、背景船舶及目标船型分别记录时间和空间协变量。同步采集海面气侧与水下的合适声学量，现场校准测点、距离、回放声级和传感器位置；不要用一种介质中的声压指标直接代替企鹅接收端的信号相似性。若宽带或目标频带噪声持续偏离同类海况的基线，启动临时航线或速度调整，并用被动声学和独立行为观测检验恢复。执法阈值应由本地监测校准，不由保真度模型的无量纲阈值直接换算。
+
+\subsection{未来实验与适用条件}
+\begin{itemize}
+  \item 记录声源响度、风浪、船舶背景和录音通道，在不同海况下补足传播与回放的共同距离段；尤其增加靠近长距边界的独立重复，避免用相邻预测点代替远端观测。
+  \item 在类型、距离、情境和群量单元中平衡回放次序、间隔与对照刺激；保留实验编号及可追踪的个体身份，采用配对层级模型区分个体、实验和地点差异。行为标注预先分开动作起始、持续时间与发声次数，保存即时响应与未响应的不同状态。
+  \item 按噪声与信号的频带重叠、海况和实验地点设置外部验证，对每个终点分别估计固定距离下的噪声影响并做样本量设计。低频靠近事件单独保证充分重复，不以模型的非零概率替代观测。若能追踪个体，对群体内响应数直接建模，检验当前期望数量的代理假设。
+\end{itemize}
+这些措施针对海面声学联系受扰的风险管理。若监测无法分离船舶噪声、自然海况或猎物空间变化，管理成效应以可比的基线和对照验证；关于觅食收益或种群变化的结论还需结合能量预算、觅食成功与长期种群资料。
+
+\section{Conclusion}
+交付证据支持三项可以分开使用的结论：现有声学表型具备较强的类别判别信息，但其全特征优势受到 F02/PulseRate 缺失模式混淆；留一距离检验是同一批传播记录的内部验证，不是独立海试；自然叫声较对照更容易引发可观察行为，八状态联合 softmax 提供了固定情景下的组合概率，但没有动作不等于没有感知。联合主模型的默认半径为 flat/mod/tv $54.8/119.7/141.8\,\mathrm{m}$，期望响应数为 $5.16/4.90/5.34$。应用时应使用情景范围和证据边界布置分层监测、检验动态避让，而非把单一估计当作听阈、保护区几何边界或种群损害因果证据。
+
+\begin{registryframe}
+\begin{verbatim}
+## Section Symbol & Output Registry
+R_c [m]: scenario radius, not a hearing or regulatory boundary
+B [unitless]: predicted trial-level response proxy
+gB [birds]: scenario expectation, not an observed count
+Outputs: tv leads at lower fidelity; mod leads at stricter fidelity.
+Management: monitor foraging hotspots and validate vessel controls locally.
+\end{verbatim}
+\end{registryframe}
+
+\begin{thebibliography}{9}
+\bibitem{problem} 2026 APMCM Problem C. \textit{Acoustic Communication and Playback Responses of African Penguins at Sea}，正式赛题，\nolinkurl{docs/problemC/2026 APMCM Problem C.pdf}。
+\bibitem{data} 赛题资料记录，声学测量、传播相关性与海面回放数据。\url{https://zenodo.org/records/21376649}。
+\bibitem{fieldmethods} A. Thiebault 等，\textit{Contact and recruit -- the importance of acoustic communication in the foraging strategy of a flightless seabird}，Open Research Europe。测量定义、单位和传播试验方法。\url{https://doi.org/10.12688/openreseurope.24618.1}。
+\bibitem{deliverq1} 项目 Q1 交付单与统计表，\nolinkurl{outputs/q1/DELIVERY_q1.md}，\nolinkurl{outputs/q1/tables/}。
+\bibitem{deliverq2} 项目 Q2 交付单与统计表，\nolinkurl{outputs/q2/DELIVERY_q2.md}，\nolinkurl{outputs/q2/tables/}。
+\bibitem{deliverq3} 项目 Q3 交付单与统计表，\nolinkurl{outputs/q3/DELIVERY_q3.md}，\nolinkurl{outputs/q3/tables/}。
+\bibitem{deliverq4} 项目 Q4 交付单与统计表，\nolinkurl{outputs/q4/DELIVERY_q4.md}，\nolinkurl{outputs/q4/tables/}。
+\end{thebibliography}
+
+\chapter*{Summary Sheet / 核心结论表}\label{chap:summary}
+\addcontentsline{toc}{chapter}{Summary Sheet / 核心结论表}
+\Tab{tab:summary} 将模型评估、距离和情景结果并列；三类数值的列序为 flat、mod、tv。Q2 的区间属于传播指标的阈值距离；Q4 的半径与数量是情景点估计，不共享该区间。证据文件见各章及参考资料。
+\begin{table}[htbp]
+\centering\small
+\caption{Summary of verified numerical findings and their interpretation}\label{tab:summary}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{.19\linewidth} L L@{}}
+\toprule
+Evidence & Key result & Scope \\
+\midrule
+Q1: Acoustics & $n=108$ ($44/40/24$); RF macro-F1 $0.8892$ versus fair ablation without F02/PulseRate $0.4946$; PCA PC1/PC2 explain $0.3151/0.1668$. & F02 is perfectly structurally missing outside tv and PulseRate is strongly missingness-confounded; full-feature score is not pure physical separability. \\
+Q2: Propagation & Potential distances (m): $54.8/119.7/141.8$; bootstrap CIs: $53.8$--$55.8$, $116.4$--$123.2$, $138.3$--$145.4$. & Same-raw-data leave-one-distance RMSE: flat/mod/tv $0.1298/0.1681/0.1786$; 4 and 256 m are extrapolations, not independent sea trials. \\
+Q3: Playback & $139$ matched pairs; call--control difference $0.518$ (95\% CI $0.432$--$0.604$); grouped AUC $0.832\pm0.031$, BA $0.780$; state 110 flat coefficient $1.085199$. & Eight-state anchors, conditional intensity and latency intervals are model outputs; sparse approach states remain bounded. \\
+Q4: Integration & Joint-softmax default radii (m): $54.8/119.7/141.8$; expected counts: $5.16/4.90/5.34$. With $20\%$ fidelity loss: $24.0/41.4/34.1$ m. & $B_{\mathrm{joint}}=r(1-P_{000})$ is primary; old overall-response proxy is reference only. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+\FloatBarrier
+\end{document}

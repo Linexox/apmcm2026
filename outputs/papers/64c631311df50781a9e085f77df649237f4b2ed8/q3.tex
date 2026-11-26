@@ -1,0 +1,499 @@
+\chapter{Problem 3：海上回放实验的行为响应建模}\label{chap:q3}
+
+\section{Sub-problem Restatement \& Solution Idea}
+
+本问区分三个层次：首先检验同一实验中自然叫声回放与对照声音回放是否有不同的总体响应率，再在共同的协变量框架下比较抬头、发声、靠近的八种组合，最后分别估计各行为的发生概率和发生后的起始延迟。总体响应回答“这次回放是否伴随可观察行为”，组合回答“出现了哪些行为”，延迟回答“行为开始得有多快”。三者均不能单独判定企鹅是否感知或识别了声音，起始延迟也不等同于行为的持续时间或强度。
+
+分析单位是一次回放记录，不是单只企鹅。样本共 $278$ 条记录，来自 $139$ 个完全配对的实验编号（\texttt{expID}）；每个编号恰含一次自然叫声（\texttt{call}）与一次对照（\texttt{control}）。总体比较以实验内配对检验为主，边际分组检验作为补充。分组预测验证和回归系数的 Bootstrap 保留整对；边际率的 Bootstrap 则在分组后的子集内抽样。观察群体规模的样本范围为 $1$--$40$ 只、中位数为 $8$ 只；回放距离的实际取值为 $5,10,20,30,40,50,60,70,80,100,120,150,200\,\mathrm{m}$。\source{q3}{data_summary.csv}
+
+\section{Methodology \& Mathematical Formulation}
+
+\subsection{配对推断与边际响应率}
+
+以 $i$ 索引实验编号，以 $s\in\{\mathrm{call},\mathrm{control}\}$ 索引回放处理。令 $Y_{is}\in\{0,1\}$ 为无量纲的 \texttt{ResponseYesNo} 指示量，$1$ 表示观察到总体行为响应。以 $n_{10}$ 和 $n_{01}$ 分别表示“仅自然叫声有响应”和“仅对照有响应”的配对数，单位均为对。McNemar 精确检验的 $H_0$ 是两方向的不一致概率相等，即两个处理的边际响应率相同；$H_1$ 是两方向概率不等。条件于不一致总数，统计量是“仅自然叫声有响应”的配对数：
+\begin{equation}\label{eq:q3-mcnemar}
+N_{10}\mid(N_{10}+N_{01}=m)\ \sim\ \operatorname{Binomial}(m,1/2)
+\quad(H_0),\qquad m=n_{10}+n_{01}.
+\end{equation}
+
+Fisher 精确检验用处理组与响应状态组成的 $2\times2$ 边际表。记 $a,b,c,d$ 为自然叫声有／无响应及对照有／无响应的四个记录数；$H_0$ 为边际优势比等于 $1$，$H_1$ 为不等于 $1$。给定行列边际后，检验使用超几何分布下自然叫声阳性格计数 $A$ 的精确概率，同时报告优势比 $ad/(bc)$：
+\begin{equation}\label{eq:q3-fisher}
+ \Pr(A=a\mid\text{margins},H_0)
+ =\frac{\binom{a+c}{a}\binom{b+d}{b}}{\binom{a+b+c+d}{a+b}},\qquad
+ \widehat{\mathrm{OR}}_{\mathrm{F}}=\frac{ad}{bc}.
+\end{equation}
+
+CallType 的 Pearson 卡方检验另用 $4\times2$ 表，四行是 \texttt{flat}、\texttt{mod}、\texttt{tv}、\texttt{control}，两列为响应／无响应。$H_0$ 为四行的响应概率相同，$H_1$ 为至少一行不同。令 $O_{cy}$ 为类型 $c$ 与结果 $y$ 的观测记录数，$E_{cy}$ 为独立性原假设下的期望记录数，则
+\begin{equation}\label{eq:q3-pearson}
+ E_{cy}=\frac{O_{c+}O_{+y}}{O_{++}},\qquad
+ X^2=\sum_{c}\sum_{y=0}^{1}\frac{(O_{cy}-E_{cy})^2}{E_{cy}}.
+\end{equation}
+Fisher 和 Pearson 表均不利用配对编号，其名义检验结果不能代替 McNemar 的配对证据；尤其 Pearson 的四组检验并不是自然三类的组内检验。
+
+ \Tab{tab:q3-rates} 同时报告各组边际 Wilson 区间和 Bootstrap 百分位区间，二者置信水平均为 $95\%$，都不是配对响应率差的区间。按已提交的 \nolinkurl{src/apmcm2026/q3_solver.py}，率的 Bootstrap 先按 \texttt{Type} 或 \texttt{CallType} 筛出目标子集，再只在该子集的 \texttt{expID} 内有放回抽取等量实验编号；抽到一个编号时，保留它在该子集中的记录，不带入另一处理的配对行。状态率同理，先按 \texttt{Type} 筛选，再对每个状态的指示量重抽。每组或状态重复 10000 次，率表和状态表分别以种子 2026 初始化随机数生成器，取经验分布的第 $2.5$ 和 $97.5$ 百分位。新增的配对差则以完整的 call/control 实验对为单位重抽，直接对每对的差取百分位区间；具体结果见 \Tab{tab:q3-paired-difference}。这两种 Bootstrap 不应混称：率区间的目标是筛选后边际率，配对区间的目标是同一实验内的差。
+
+\subsection{总体响应与行为组合：共用的嵌套设计}
+
+对一条记录，令 $C$ 为情境（\texttt{after}/\texttt{commuting}/\texttt{searching}），$S$ 为处理（\texttt{control}/\texttt{call}），$K$ 为含对照的叫声类型（\texttt{control}/\texttt{flat}/\texttt{mod}/\texttt{tv}）；三者均为无量纲类别。$D>0$ 为回放距离，单位 m；$G\in\mathbb{N}_{>0}$ 为观察群体规模，单位只。用 $D_z=(D-\bar D)/s_D$、$G_z=(G-\bar G)/s_G$ 表示无量纲标准化量。Q3 交付单给出的均值与标准差分别为距离 $80.3\pm43.4\,\mathrm{m}$、群体规模 $10.8\pm9.6$ 只（显示精度）；这些值与代表性预测采用的样本中位数不同。令 $\mathbf{1}\{\cdot\}$ 为指示函数，定义七维协变量
+\begin{equation}\label{eq:q3-design}
+\begin{aligned}
+\mathbf{x}=\bigl(&\mathbf{1}\{C=\mathrm{commuting}\},\ \mathbf{1}\{C=\mathrm{searching}\},\
+ \mathbf{1}\{S=\mathrm{call}\},\\
+ &\mathbf{1}\{K=\mathrm{flat}\},\ \mathbf{1}\{K=\mathrm{mod}\},\
+ D_z,\ G_z\bigr)^\mathsf{T}.
+\end{aligned}
+\end{equation}
+\texttt{after} 为情境参考。对照和 \texttt{tv} 的两个叫声类型指示均为 $0$，但 \texttt{Type\_call} 分别为 $0$ 和 $1$；因此 \texttt{Type\_call} 给出 \texttt{tv} 相对对照的比较，\texttt{CallType\_flat} 和 \texttt{CallType\_mod} 则给出自然叫声内部相对 \texttt{tv} 的增量。这样，截距和三个刺激编码列不会因重复编码处理类型而线性相关。
+
+令 $p(\mathbf{x})\in[0,1]$ 为单条记录的总体响应概率，$\beta_0\in\mathbb R$、$\boldsymbol\beta\in\mathbb R^7$ 为无量纲系数，采用汇聚样本的 Logistic 回归：
+\begin{equation}\label{eq:q3-overall-logit}
+\operatorname{logit}p(\mathbf{x})=\log\frac{p(\mathbf{x})}{1-p(\mathbf{x})}
+=\beta_0+\boldsymbol\beta^{\mathsf T}\mathbf{x},\qquad
+\mathrm{OR}_j=\exp(\beta_j).
+\end{equation}
+$\mathrm{OR}_j$ 在其他协变量不变时比较指示量 $0$ 到 $1$ 或连续量增加一个标准差的响应优势，不是概率倍数。总体和单行为 Logistic 的系数 Bootstrap 从完整数据的 \texttt{expID} 有放回抽取等量实验编号，抽中一个编号即带入自然叫声和对照的两行，随后在该重抽样样本中重新标准化连续变量并重拟合。每套模型以种子 2026 重复 1000 次，取系数分布的第 $2.5$ 和 $97.5$ 百分位，再将端点指数化得到 OR 区间。模型自身没有 \texttt{expID} 随机效应，也不是条件 Logistic。预测检验用按 \texttt{expID} 分组的 5 折 GroupKFold：同一实验的两行必须在同一折。一折留出时，标准化参数和模型均只在其他折估计。ROC-AUC 衡量阳性与阴性得分的排序区分能力；在给定二分类决策下，平衡准确率为 $\mathrm{BA}=(\mathrm{TPR}+\mathrm{TNR})/2$，其中 $\mathrm{TPR}$、$\mathrm{TNR}$ 分别为阳性和阴性的正确分类比例。折间标准差描述得分波动，不是置信区间。\source{q3}{logistic_overall_metrics.csv}\source{q3}{latency_model_metrics.csv}
+
+令 $R_H,R_V,R_A\in\{0,1\}$ 分别为抬头、发声和靠近的无量纲发生指示，$Z=(R_H,R_V,R_A)$ 为八个互斥状态之一，位序固定为抬头、发声、靠近。对 $k\in\{000,001,010,011,100,101,110,111\}$，令 $\alpha_k\in\mathbb R$、$\boldsymbol\theta_k\in\mathbb R^7$ 为状态对应的无量纲参数；用统一的多项 Logistic 联合建模：
+\begin{equation}\label{eq:q3-softmax}
+\pi_k(\mathbf{x})=\Pr(Z=k\mid\mathbf{x})=
+\frac{\exp(\alpha_k+\boldsymbol\theta_k^{\mathsf T}\mathbf{x})}
+     {\sum_{\ell\in\{0,1\}^3}\exp(\alpha_\ell+\boldsymbol\theta_\ell^{\mathsf T}\mathbf{x})},
+\qquad \sum_k\pi_k(\mathbf{x})=1.
+\end{equation}
+ 该联合分布不把三个行为当成独立事件，也不同于三个单行为预测的并列展示。若比较某自然类型与另一类型在固定情境、距离、群体规模下某状态的模型概率，可在同一 $\mathbf{x}$ 中仅更换相应刺激编码，然后比较对应的 $\pi_k$。对两个状态 $k,\ell$，平直型相对双声型对 $\log(\pi_k/\pi_\ell)$ 的影响，是两状态的 \texttt{CallType\_flat} 系数差；但单个状态系数不是概率增量，概率比较必须使用全部状态的归一化结果。新增 \Tab{tab:q3-state-anchors} 给出固定 \texttt{after}、$G=8$ 只和 $D=50,100,150\,\mathrm m$ 下的全部八状态概率，\Tab{tab:q3-state-contrasts} 所依据的完整交付表给出自然类型相对 control 的逐状态差值；这里仍没有正式的自然三类逐状态对比置信区间或检验：\missing{固定情景下自然三类叫声的逐状态概率差异区间或对比检验}。\source{q3}{multinomial_coefficients.csv}\source{q3}{state_anchors.csv}\source{q3}{state_anchor_contrasts.csv}
+
+总体、单行为及组合模型以交叉熵作为数据拟合项。对训练记录 $i$，设 $\mathcal K$ 为选定结局的类别集合（总体或单行为取二分类，组合取八状态），$u_{ik}\in\{0,1\}$ 为观测类别的指示量，$p_{ik}\in(0,1)$ 为用上式及相应设计计算的类别概率，均无量纲。估计概率参数靠最小化负对数似然的数据项；评估多项模型时按每条记录取平均即得到 log-loss：
+\begin{equation}\label{eq:q3-cross-entropy}
+ \mathcal L=-\sum_{i\in\mathrm{train}}\sum_{k\in\mathcal K}u_{ik}\ln p_{ik}.
+\end{equation}
+已提交的求解器采用 scikit-learn 的 \texttt{LogisticRegression}，保留默认 $L_2$ 正则化，逆正则化强度 $C=1.0$（此处不是情境符号），优化器为 \texttt{lbfgs}。二分类总体和单行为模型的最大迭代次数为 10000；八状态模型用多项式目标，最大迭代次数为 20000。式\eqref{eq:q3-cross-entropy} 只写出数据拟合项，不含正则项。多项归一化使共同加到所有状态分数的常数抵消，因而解释时使用状态间对比或预测概率，而不把某状态截距单独解释为响应倾向。
+
+\subsection{行为发生与正起始延迟的两部分模型}
+
+以 $j\in\{H,V,A\}$ 标记抬头、发声、靠近。令 $q_j(\mathbf{x})\in[0,1]$ 为行为 $j$ 的发生概率，$L_j$ 为该行为从回放刺激至启动所记录的时间，单位秒；观测可为正值、即时的 $0$ 或缺失 \texttt{NA}。两部分沿用\eqref{eq:q3-design}的七列协变量；$a_j,c_j\in\mathbb R$ 及 $\mathbf{b}_j,\boldsymbol\gamma_j\in\mathbb R^7$ 为各部分的无量纲系数，$\varepsilon_j$ 为正延迟对数尺度的残差。设 $t_0=1\,\mathrm{s}$ 为单位换算常量，则
+\begin{align}
+\operatorname{logit}q_j(\mathbf{x})&=a_j+\mathbf{b}_j^{\mathsf T}\mathbf{x},\quad q_j(\mathbf{x})=\Pr(R_j=1\mid\mathbf{x}),\label{eq:q3-hurdle-presence}\\
+\log(L_j/t_0)&=c_j+\boldsymbol\gamma_j^{\mathsf T}\mathbf{x}+\varepsilon_j,
+\qquad R_j=1,\quad L_j>0.\label{eq:q3-hurdle-latency}
+\end{align}
+第一部分依据行为指示量拟合，第二部分只对有行为且有正延迟的记录做 OLS。令 $\mathcal P_j$ 为该行为的阳性正延迟记录索引集合，$L_{ij}$ 是其中的秒尺度延迟，$\mathbf x_i$ 是记录的设计向量，则估计时最小化
+\begin{equation}\label{eq:q3-latency-ols}
+ S_j(c_j,\boldsymbol\gamma_j)=
+ \sum_{i\in\mathcal P_j}\left[\log(L_{ij}/t_0)-c_j-\boldsymbol\gamma_j^{\mathsf T}\mathbf x_i\right]^2 .
+\end{equation}
+不因延迟字段出现正值而把阴性行为改为阳性，也不把即时响应和缺失填为相同的数值。求解器直接用 $t_0\exp(c_j+\boldsymbol\gamma_j^{\mathsf T}\mathbf{x})$ 回到秒尺度，不作残差涂抹校正或对数正态均值修正。因此表中给出的是正延迟的条件几何尺度，而非秒尺度的条件算术均值，更不包括未响应和即时响应；新增的 \Tab{tab:q3-latency-pi} 报告同一正延迟条件下的点预测及 log-OLS $95\%$ prediction interval（回变换为秒）。区间不含行为是否发生的不确定性，也不作回变换偏差修正。\source{q3}{latency_prediction_intervals.csv}
+
+按数据发布者的测量定义\cite{fieldmethods}，延迟是从回放开始到组内首只企鹅启动该行为的时间（秒）；发声次数（\texttt{VocalNcalls}，非负整数，单位次）、抬头持续时间（\texttt{HeadsUpDuration}，秒）和靠近持续时间（\texttt{ApproachDuration}，秒）是不同的强度指标。持续时间从组内首只开始到最后一只停止，与起始延迟不同。三项强度均不是式\eqref{eq:q3-hurdle-latency}的被解释变量或协变量。新增强度模型只在相应行为已发生且强度 $>0$ 的记录上拟合 $\log(\text{intensity})$；\texttt{NA} 与 $0$ 分开计数。强度的单位保留为抬头/靠近 $\mathrm s$、发声 \emph{calls}，表中预测均为“给定该行为响应”的条件量，不是总体响应概率或行为发生概率。\source{q3}{intensity_summary.csv}\source{q3}{intensity_coefficients.csv}
+
+\section{Experimental Results \& Figure/Table-Anchored Analysis}
+
+\subsection{回放配对差异与协变量结果}
+
+自然叫声比对照更常伴随可见响应，而且结论来自同一实验内比较。自然叫声有响应 $90/139$，对照为 $18/139$；配对表中 $n_{10}=74$、$n_{01}=2$。代入\eqref{eq:q3-mcnemar}得到精确 $p=7.748\times10^{-20}$。Fisher 边际表中阳性格数为 $90$ 与 $18$，两组均以 $139$ 为分母，得到 $\widehat{\mathrm{OR}}_{\mathrm F}=12.35$ 和 $p=1.919\times10^{-19}$。四分类表的阳性格数依次为 $29,21,40,18$，行总数依次为 $48,33,58,139$；其余各格为同行总数减阳性格数，得到 $X^2=79.324606$、$\mathrm{df}=3$、$p=4.284\times10^{-17}$。Q3 交付单摘要将 Fisher 的 $p$ 误写为 CallType 卡方的 $p$；此处采用配对检验表中分别记录的数值。\source{q3}{paired_tests.csv}\source{q3}{response_rate.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Paired call-minus-control differences with expID bootstrap percentile intervals}\label{tab:q3-paired-difference}
+\begin{tabular}{lrrrr}
+\toprule
+Paired metric & $n$ pairs & Call--control & Bootstrap 95\% CI low & Bootstrap 95\% CI high\\
+\midrule
+Overall response & 139 & 0.518 & 0.432 & 0.604\\
+Heads-up & 139 & 0.302 & 0.223 & 0.388\\
+Vocal & 139 & 0.511 & 0.424 & 0.597\\
+Approach & 139 & 0.165 & 0.108 & 0.230\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+配对差的点估计及区间均来自同一 \texttt{expID} 的 call/control 两行先作差，再对 $139$ 对重抽样；总体差为 $0.518$（Bootstrap $95\%$ CI $[0.432,0.604]$），三项行为差也均为正。\Tab{tab:q3-paired-difference} 的区间不是前述边际率区间，且交付未提供正式的自然三类之间类型对比区间。\source{q3}{paired_difference_ci.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Marginal overall response rates with Wilson and experimental-cluster bootstrap intervals}\label{tab:q3-rates}
+\begin{tabular}{llrrrr}
+\toprule
+Grouping & Level & Yes / Total & Rate & Wilson 95\% CI & Bootstrap 95\% CI\\
+\midrule
+Type & call & 90/139 & 0.647 & [0.565, 0.722] & [0.568, 0.727]\\
+Type & control & 18/139 & 0.129 & [0.084, 0.195] & [0.079, 0.187]\\
+CallType & flat & 29/48 & 0.604 & [0.463, 0.730] & [0.458, 0.750]\\
+CallType & mod & 21/33 & 0.636 & [0.466, 0.778] & [0.455, 0.788]\\
+CallType & tv & 40/58 & 0.690 & [0.562, 0.794] & [0.569, 0.810]\\
+CallType & control & 18/139 & 0.129 & [0.084, 0.195] & [0.079, 0.187]\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Fig{fig:q3-response-rate}显示四组的观测比例，误差棒是 Wilson 区间，而不是簇 Bootstrap 区间。\Tab{tab:q3-rates}中的自然三类比例为 $0.604$、$0.636$、$0.690$，均高于对照 $0.129$；自然三类区间较宽且重叠，图中的点估计排序不是叫声之间的显著性检验。海上自然叫声与更常见的可观察行为相联系，但该图既不排除对照下的自发行动，也不直接表明哪种自然叫声更容易被识别。\source{q3}{response_rate.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.68\textheight,keepaspectratio]{../../q3/figures/response_rate.png}
+\caption{Observed overall response rates by call type with Wilson 95\% confidence intervals}\label{fig:q3-response-rate}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Overall response logistic coefficients and experimental-cluster bootstrap odds-ratio intervals}\label{tab:q3-overall-coefficients}
+\begin{tabular}{lrrr}
+\toprule
+Term & Coefficient & Odds ratio & Bootstrap 95\% CI\\
+\midrule
+Intercept & $-1.962$ & 0.141 & [0.06, 0.27]\\
+Commuting vs.\ after & $-0.173$ & 0.841 & [0.40, 1.80]\\
+Searching vs.\ after & $0.490$ & 1.632 & [0.80, 3.36]\\
+tv vs.\ control & $2.543$ & 12.716 & [7.16, 25.24]\\
+flat vs.\ tv & $-0.157$ & 0.854 & [0.45, 1.61]\\
+mod vs.\ tv & $-0.016$ & 0.984 & [0.53, 2.19]\\
+Distance per SD & $-0.126$ & 0.882 & [0.62, 1.22]\\
+Group size per SD & $-0.535$ & 0.586 & [0.39, 0.79]\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Tab{tab:q3-overall-coefficients}表明，在控制情境、距离和群体规模后，\texttt{tv} 回放相对对照的总体响应优势比为 $12.72$（Bootstrap $95\%$ 区间 $[7.16,25.24]$）；这是嵌套编码的条件对比，不是将全部自然叫声汇总后得到的 Fisher OR，也不是说响应概率提高 $12.72$ 倍。自然叫声内部，\texttt{flat}、\texttt{mod} 相对 \texttt{tv} 的区间均跨 $1$；同样，\texttt{commuting}、\texttt{searching} 相对 \texttt{after} 的点估计方向不同，但区间均跨 $1$。距离每增加一个标准差，优势比点估计为 $0.882$，区间跨 $1$；群体规模每增加一个标准差的优势比为 $0.586$，区间未跨 $1$。后者仅为本样本中回放记录层面的负关联，不能解释成每只企鹅更不容易响应或群体规模造成了响应下降。\source{q3}{logistic_overall_coefficients.csv}
+
+总体模型在 5 折分组验证中的 ROC-AUC 为 $0.832\pm0.031$，BA 为 $0.780\pm0.025$（均为折均值 $\pm$ 折间标准差）。这支持对留出实验作一定的响应区分，但不是外部海况验证，也不等同于已验证的概率校准。\source{q3}{logistic_overall_metrics.csv}
+
+总体响应概率的条件拟合随距离下降，但自然叫声与对照仍明显分离。\Fig{fig:q3-response-prob-distance}的纵轴是\eqref{eq:q3-overall-logit}的总体概率，而非任何单行为概率；横轴是距离。\Tab{tab:q3-representative}的源表中，固定 \texttt{after}、$G=8$，$50$、$100$、$150\,\mathrm m$ 下 \texttt{tv} 的总体概率分别为 $0.695$、$0.663$、$0.630$，\texttt{flat} 为 $0.660$、$0.627$、$0.593$，对照为 $0.152$、$0.134$、$0.118$。图中的连续曲线是条件拟合，不是每个距离都有回放观测；模型共用距离斜率，曲线排序也不证明不同叫声具有不同的距离衰减速率。自然叫声仍伴随更高的行为响应概率，这与海上联系信号的解释相容，但不能单靠此图界定听觉距离或识别阈值。\source{q3}{representative_predictions.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.94\textwidth,height=.68\textheight,keepaspectratio]{../../q3/figures/response_prob_distance.png}
+\caption{Fitted overall response probability by distance at median group size and after context}\label{fig:q3-response-prob-distance}
+\end{figure}
+\FloatBarrier
+
+\subsection{八种行为组合的观测与预测}
+
+自然叫声之后不仅更常见到行为，而且观测到更多种行为组合。\Fig{fig:q3-state-distribution}的横轴为三行为组合、纵轴为组内观测概率，误差棒为 Bootstrap $95\%$ 区间。\Tab{tab:q3-states}列出全部八态并与同一多项模型的组别预测对照。对照组仅观测到无响应（$0.871$）、仅抬头（$0.094$）、仅发声（$0.036$）；自然叫声组覆盖全部八种组合，其中仅发声 $0.209$、抬头并发声 $0.201$、三行为俱全 $0.101$。无响应比例在自然叫声与对照中为 $0.353$ 和 $0.871$，相应的 Bootstrap 区间分别为 $[0.273,0.432]$ 与 $[0.813,0.921]$。共同出现抬头和发声与接收者定向注意并以发声回应的解释相容，但组合状态本身既不记录动作顺序，也不揭示行为意图。\source{q3}{state_distribution.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=.98\textwidth,height=.68\textheight,keepaspectratio]{../../q3/figures/state_distribution.png}
+\caption{Observed joint behavior probabilities for natural-call and control playbacks with bootstrap 95\% confidence intervals}\label{fig:q3-state-distribution}
+\end{figure}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Observed and model-predicted probabilities for the eight joint behavior states}\label{tab:q3-states}
+\begin{tabular}{llrrrr}
+\toprule
+ & & \multicolumn{2}{c}{Natural call} & \multicolumn{2}{c}{Control}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Code & State & Observed & Predicted & Observed & Predicted\\
+\midrule
+000 & None & 0.353 & 0.371 & 0.871 & 0.852\\
+001 & Approach only & 0.007 & 0.006 & 0.000 & 0.001\\
+010 & Vocal only & 0.209 & 0.204 & 0.036 & 0.040\\
+011 & Vocal and approach & 0.036 & 0.032 & 0.000 & 0.004\\
+100 & Heads-up only & 0.072 & 0.083 & 0.094 & 0.083\\
+101 & Heads-up and approach & 0.022 & 0.019 & 0.000 & 0.002\\
+110 & Heads-up and vocal & 0.201 & 0.193 & 0.000 & 0.009\\
+111 & All three & 0.101 & 0.093 & 0.000 & 0.008\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+模型复现了主要组别差异，但对照中的零计数状态仍可有非零预测概率。例如对照未观测到任何靠近状态，而模型对三行为俱全仍给出 $0.008$；这不是观测证据。自然叫声仅靠近、抬头加靠近、发声加靠近分别只有 $1$、$3$、$5$ 例，对这些状态不作稳定的个别类型排序。多项模型的样本内准确率为 $0.680$、对数损失为 $0.962$，并非按实验留出的预测验证；交付只给出 \texttt{call}/\texttt{control} 的状态概率汇总。下节按自然类型给出的是独立拟合的总体和单行为预测，不是逐类型的八状态联合分布。\source{q3}{state_predicted_distribution.csv}\source{q3}{multinomial_metrics.csv}\source{q3}{state_distribution.csv}
+
+\begin{table}[htbp]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Eight-state multinomial anchor probabilities at after context and eight penguins}\label{tab:q3-state-anchors}
+\begin{tabular}{lrrrrrrrrrr}
+\toprule
+Call type & Distance (m) & 000 & 001 & 010 & 011 & 100 & 101 & 110 & 111\\
+\midrule
+flat & 50  & 0.351 & 0.006 & 0.149 & 0.011 & 0.066 & 0.023 & 0.313 & 0.082\\
+flat & 100 & 0.383 & 0.003 & 0.227 & 0.011 & 0.044 & 0.006 & 0.270 & 0.058\\
+flat & 150 & 0.388 & 0.001 & 0.320 & 0.009 & 0.027 & 0.001 & 0.215 & 0.038\\
+mod & 50  & 0.321 & 0.008 & 0.108 & 0.061 & 0.150 & 0.033 & 0.184 & 0.136\\
+mod & 100 & 0.374 & 0.004 & 0.176 & 0.060 & 0.106 & 0.008 & 0.169 & 0.103\\
+mod & 150 & 0.399 & 0.002 & 0.262 & 0.054 & 0.069 & 0.002 & 0.142 & 0.071\\
+tv & 50  & 0.325 & 0.009 & 0.239 & 0.026 & 0.123 & 0.025 & 0.133 & 0.120\\
+tv & 100 & 0.343 & 0.004 & 0.352 & 0.023 & 0.078 & 0.006 & 0.111 & 0.082\\
+tv & 150 & 0.329 & 0.001 & 0.470 & 0.018 & 0.045 & 0.001 & 0.084 & 0.051\\
+control & 50  & 0.841 & 0.002 & 0.026 & 0.003 & 0.109 & 0.004 & 0.008 & 0.008\\
+control & 100 & 0.877 & 0.001 & 0.038 & 0.003 & 0.069 & 0.001 & 0.007 & 0.005\\
+control & 150 & 0.892 & 0.000 & 0.054 & 0.002 & 0.043 & 0.000 & 0.005 & 0.003\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+这些是同一个 $g=8$ 多项模型在固定情景下的归一化概率，而不是各类型在每个距离的完整观测比例。为避免将长表的 $72$ 个差值全部挤入正文，\Tab{tab:q3-state-contrasts}列出四个代表状态，其余状态逐行保留在交付表；例如 tv 在 $150\,\mathrm m$ 的 000 差为 $-0.564$，而 010 和 110 的差分别为 $0.416$ 和 $0.079$。\source{q3}{state_anchors.csv}\source{q3}{state_anchor_contrasts.csv}
+
+\begin{table}[htbp]
+\centering\scriptsize
+\caption{Selected natural-call minus control state-anchor contrasts}\label{tab:q3-state-contrasts}
+\begin{tabular}{lrrrrrr}
+\toprule
+Call type & Distance (m) & 000 & 010 & 110 & 111\\
+\midrule
+flat & 50  & -0.490 & 0.123 & 0.305 & 0.074\\
+flat & 100 & -0.494 & 0.189 & 0.263 & 0.053\\
+flat & 150 & -0.504 & 0.266 & 0.210 & 0.035\\
+mod & 50  & -0.520 & 0.082 & 0.176 & 0.128\\
+mod & 100 & -0.503 & 0.138 & 0.163 & 0.097\\
+mod & 150 & -0.493 & 0.208 & 0.137 & 0.068\\
+tv & 50  & -0.515 & 0.213 & 0.125 & 0.112\\
+tv & 100 & -0.534 & 0.315 & 0.104 & 0.077\\
+tv & 150 & -0.564 & 0.416 & 0.079 & 0.048\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+用已交付的 \texttt{CallType\_flat} 系数可判断特定组合的变化方向。设 $\delta_k\in\mathbb R$ 为该列在状态 $k$ 的无量纲系数，$\pi_k^{\mathrm{tv}}$ 和 $\pi_k^{\mathrm{flat}}$ 为其余协变量固定时两类刺激的模型概率。由双声型改为平直型只开启该指示列，故
+\begin{equation}\label{eq:q3-flat-shift}
+ \frac{\pi_k^{\mathrm{flat}}}{\pi_k^{\mathrm{tv}}}
+ = \frac{\exp(\delta_k)}{\sum_{\ell\in\{0,1\}^3}
+                 \pi_\ell^{\mathrm{tv}}\exp(\delta_\ell)} .
+\end{equation}
+分母是所有状态对应倍率 $\exp(\delta_\ell)$ 以双声型模型概率加权的平均值。\source{q3}{multinomial_coefficients.csv} 的八个 \texttt{CallType\_flat} 系数中，$110$ 状态（抬头、发声、不靠近）的 $1.085199$ 最大且严格高于其余状态。有限分数下各状态的双声型模型概率均为正，故分母严格小于 $110$ 自身的倍率；其余协变量固定时，刺激从 tv 改为 flat 会提高模型的 $110$ 概率。这是给定拟合系数的方向判断，不报告绝对概率、差值或统计显著性。
+\FloatBarrier
+
+\subsection{起始延迟、阈值遮盖与代表性结果}
+
+抬头通常比发声和靠近更早开始，但这是不同响应子样本的观测描述，不是同一个体必定遵循的动作序列。\Tab{tab:q3-latency-samples}给出各行为的阳性记录与可拟合样本。抬头的 $68$ 例阳性包含 $9$ 例即时响应和 $59$ 例正延迟；发声与靠近阳性分别为 $81$ 和 $23$ 例，均有正延迟。阳性记录中三行为均没有缺失延迟；阴性记录的延迟字段则包括抬头 $210$、发声 $193$、靠近 $250$ 个 \texttt{NA}，且有 $4$ 条发声阴性与 $5$ 条靠近阴性记录带正延迟值，这些不一致记录不进入\eqref{eq:q3-hurdle-latency}。因此，\texttt{NA}、已观测到的零秒和未达到展示阈值是不同状态。\source{q3}{latency_missingness.csv}\source{q3}{latency_model_summary.csv}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Observed response counts and positive-latency model sample sizes}\label{tab:q3-latency-samples}
+\begin{tabular}{lrrrrr}
+\toprule
+Behavior & Yes & Zero delay & Positive delay & Observed median (s) & Log-delay $R^2$\\
+\midrule
+Heads-up & 68 & 9 & 59 & 2.0 & 0.114\\
+Vocal & 81 & 0 & 81 & 3.1 & 0.136\\
+Approach & 23 & 0 & 23 & 8.0 & 0.321\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+正延迟预测区间按 \texttt{log(latency)} 的 OLS prediction interval 计算，再逐端点指数化；因此它们是给定行为已经发生且延迟为正时的秒尺度区间。为完整展示交付的代表条件，\Tab{tab:q3-latency-pi}同时列出自然叫声和对照的 50、100、150 m 条件；区间中的点预测即条件几何尺度，是否在正文展示仍按 $q_j\geq0.5$ 规则处理。
+
+\begin{table}[htbp]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Positive-latency predictions and 95\% prediction intervals at eight penguins}\label{tab:q3-latency-pi}
+\begin{tabular}{llrrr}
+\toprule
+Call type & Distance (m) & Heads-up (s) & Vocal (s) & Approach (s)\\
+\midrule
+flat & 50  & 2.13 [0.54, 8.36] & 3.41 [0.64,18.03] & 9.83 [1.93,50.17]\\
+flat & 100 & 2.23 [0.57, 8.67] & 4.03 [0.77,21.10] & 16.11 [2.97,87.27]\\
+flat & 150 & 2.34 [0.58, 9.33] & 4.76 [0.89,25.31] & 26.38 [4.19,166.14]\\
+mod & 50  & 2.09 [0.53, 8.21] & 2.98 [0.56,15.88] & 8.05 [1.50,43.10]\\
+mod & 100 & 2.19 [0.56, 8.60] & 3.52 [0.66,18.81] & 13.19 [2.45,70.93]\\
+mod & 150 & 2.29 [0.56, 9.34] & 4.16 [0.76,22.83] & 21.60 [3.63,128.41]\\
+tv & 50  & 2.57 [0.65,10.22] & 4.09 [0.77,21.79] & 6.83 [1.34,34.81]\\
+tv & 100 & 2.69 [0.70,10.40] & 4.83 [0.92,25.42] & 11.19 [2.28,54.95]\\
+tv & 150 & 2.81 [0.72,10.98] & 5.71 [1.07,30.41] & 18.32 [3.49,96.08]\\
+control & 50  & 1.45 [0.37, 5.69] & 6.07 [1.02,35.97] & \texttt{NA}\\
+control & 100 & 1.52 [0.39, 5.87] & 7.17 [1.22,42.05] & \texttt{NA}\\
+control & 150 & 1.59 [0.40, 6.29] & 8.47 [1.43,50.31] & \texttt{NA}\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[htbp]
+\centering\scriptsize
+\caption{Positive-latency log-OLS residual diagnostics}\label{tab:q3-latency-residuals}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Behavior & $n$ & Rank & DoF & Log RMSE & Log MAE & 2.5--97.5\% residual range & Skewness\\
+\midrule
+Heads-up & 59 & 8 & 51 & 0.592 & 0.508 & $[-0.962,1.016]$ & 0.047\\
+Vocal & 81 & 8 & 73 & 0.760 & 0.628 & $[-1.209,1.394]$ & 0.322\\
+Approach & 23 & 7 & 16 & 0.552 & 0.445 & $[-1.024,0.856]$ & $-0.442$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+表\Tab{tab:q3-latency-residuals}的残差均在正延迟的对数尺度上计算；均值约为数值误差范围内的零。它们是按完整正延迟样本拟合的 OLS 诊断，不是包含未响应和即时响应的总体延迟误差，也不替代对稀疏靠近模型的正式显著性推断。
+\begin{table}[htbp]
+\centering\scriptsize
+\caption{Grouped five-fold errors for positive-latency log-OLS models}\label{tab:q3-latency-errors}
+\begin{tabular}{lrrrr}
+\toprule
+Behavior & Log RMSE & Log MAE & Backtransformed RMSE (s) & Backtransformed MAE (s)\\
+\midrule
+Heads-up & $0.708\pm0.057$ & $0.605\pm0.047$ & $1.977\pm0.530$ & $1.478\pm0.212$\\
+Vocal & $0.826\pm0.118$ & $0.688\pm0.087$ & $4.808\pm3.329$ & $2.985\pm1.300$\\
+Approach & $0.729\pm0.263$ & $0.623\pm0.264$ & $8.856\pm6.554$ & $6.935\pm5.390$\\
+\bottomrule
+\end{tabular}
+\end{table}
+\source{q3}{latency_model_metrics.csv}
+
+ 单行为发生概率部分的分组验证见\Tab{tab:q3-behavior-validation}。发声的 AUC 和 BA 高于抬头；靠近虽有一定排序信息（AUC $0.794$），但分类的 BA 为 $0.500$，不足以支持可靠的阳性判定。靠近阳性全在自然叫声组，正延迟子集中 \texttt{Type\_call} 恒定，不能与截距分开识别其对照差异。新增的正延迟留出误差和残差诊断分别见 \Tab{tab:q3-latency-errors} 和 \Tab{tab:q3-latency-residuals}；它们描述正延迟 OLS 的条件预测，不是总体延迟误差。靠近的正延迟模型以及强度模型中不可识别项保留 \texttt{NA}，不作显著性推断：\missing{稀疏靠近模型可识别的单项系数显著性}。
+{\small\raggedright\source{q3}{latency_model_metrics.csv}\ \source{q3}{latency_residual_diagnostics.csv}\ \source{q3}{intensity_coefficients.csv}\par}
+
+\begin{table}[htbp]
+\centering\small
+\caption{Grouped five-fold validation for single-behavior occurrence models}\label{tab:q3-behavior-validation}
+\begin{tabular}{lrr}
+\toprule
+Behavior & ROC-AUC (mean $\pm$ SD) & Balanced accuracy (mean $\pm$ SD)\\
+\midrule
+Heads-up & $0.745\pm0.048$ & $0.624\pm0.049$\\
+Vocal & $0.888\pm0.040$ & $0.775\pm0.050$\\
+Approach & $0.794\pm0.099$ & $0.500\pm0.000$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+固定 \texttt{after}、样本中位群体规模 $G=8$ 只，在 50、100、150 m 三个距离的九个自然叫声情景下，\Tab{tab:q3-representative}并列报告总体概率、三种行为边际概率，以及通过展示规则的起始延迟。总体与三个行为模型分别拟合，预测值不受同一个联合分布约束。例如平直型在 $150\,\mathrm m$ 的发声预测为 $0.631$，总体为 $0.593$；这不应解释成发声属于总体事件时的联合概率。单行为概率不可相加得到总体概率，也不可相乘得到状态概率。
+
+\begin{table}[htbp]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Predicted occurrence probabilities and reportable onset latencies at eight penguins in the after context}\label{tab:q3-representative}
+\begin{tabular}{lrrrrrrrr}
+\toprule
+ & & & \multicolumn{2}{c}{Heads-up} & \multicolumn{2}{c}{Vocal} & \multicolumn{2}{c}{Approach}\\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+Call type & Distance (m) & Overall prob. & Prob. & Delay (s) & Prob. & Delay (s) & Prob. & Delay (s)\\
+\midrule
+flat & 50  & 0.660 & 0.511 & 2.13 & 0.540 & 3.41 & 0.117 & No response\\
+flat & 100 & 0.627 & 0.384 & No response & 0.587 & 4.03 & 0.072 & No response\\
+flat & 150 & 0.593 & 0.272 & No response & 0.631 & 4.76 & 0.043 & No response\\
+mod  & 50  & 0.691 & 0.514 & 2.09 & 0.488 & No response & 0.256 & No response\\
+mod  & 100 & 0.659 & 0.387 & No response & 0.535 & 3.52 & 0.167 & No response\\
+mod  & 150 & 0.626 & 0.274 & No response & 0.582 & 4.16 & 0.104 & No response\\
+tv   & 50  & 0.695 & 0.395 & No response & 0.519 & 4.09 & 0.180 & No response\\
+tv   & 100 & 0.663 & 0.281 & No response & 0.565 & 4.83 & 0.113 & No response\\
+tv   & 150 & 0.630 & 0.189 & No response & 0.611 & 5.71 & 0.069 & No response\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+发声是九个代表性条件中最常达到报告阈值的行为；\Fig{fig:q3-latency-distance}的横轴为距离，纵轴为报告的预测延迟（秒），三面板按抬头、发声、靠近划分，曲线仅含三类自然叫声。\Tab{tab:q3-representative}中，\texttt{flat} 的发声在 $50$、$100$、$150\,\mathrm m$ 分别为 $3.41$、$4.03$、$4.76$ 秒，\texttt{tv} 则为 $4.09$、$4.83$、$5.71$ 秒；\texttt{mod} 在 $50\,\mathrm m$ 的发声概率为 $0.488$，故该处不呈现延迟，而在 $100$ 和 $150\,\mathrm m$ 的报告值为 $3.52$、$4.16$ 秒。抬头面板只在近处有预测点，与表中仅 \texttt{flat} 和 \texttt{mod} 在 $50\,\mathrm m$ 报出 $2.13$ 和 $2.09$ 秒相符；靠近面板没有点，九种条件的靠近概率均低于 $0.5$（例如 $50\,\mathrm m$ 的 \texttt{mod} 为 $0.256$）。这反映靠近样本少和展示阈值的共同限制，不等于靠近行为绝不发生，更不是企鹅没有听见声音。对照在三个给定距离的三种行为概率也均未达到报告阈值。\source{q3}{representative_predictions.csv}
+
+\subsection{行为强度的条件模型}
+
+强度结果只在相应行为已发生且强度为正的记录上解释；\texttt{NA} 与零仍分别保留，强度不作为事前响应概率模型的输入。\Tab{tab:q3-intensity-summary}给出正强度分布和同一响应记录内的起始延迟关联。起始延迟与强度的 Spearman 相关是描述性关系，不是因果效应。
+
+\begin{table}[htbp]
+\centering\scriptsize
+\caption{Conditional positive-intensity summaries and onset associations}\label{tab:q3-intensity-summary}
+\begin{tabular}{lrrrrrrr}
+\toprule
+Behavior & Unit & $n_{\rm resp}$ & $n_{>0}$ & Median & Geom. mean & 2.5--97.5\% & $\rho$ ($p$)\\
+\midrule
+Heads-up & s & 68 & 68 & 19.000 & 19.440 & $[6.350,60.000]$ & $-0.081$ (0.514)\\
+Vocal & calls & 81 & 81 & 3.000 & 2.837 & $[1.000,13.000]$ & $-0.404$ (0.000182)\\
+Approach & s & 23 & 23 & 32.000 & 34.681 & $[16.650,60.000]$ & 0.336 (0.117)\\
+\bottomrule
+\end{tabular}
+\end{table}
+\source{q3}{intensity_summary.csv}
+
+\Tab{tab:q3-intensity-coefficients}列出条件 $\log(\text{intensity})$ 模型系数；靠近的秩为 $7$，其标准误和 $p$ 值为 \texttt{NA}，因此不作单项显著性解释。可识别的抬头和发声系数仍是条件强度关联，而不是总体响应优势比。
+
+\begin{table}[htbp]
+\centering\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Conditional log-intensity coefficients}\label{tab:q3-intensity-coefficients}
+\begin{tabular}{llrrr}
+\toprule
+Behavior & Term & Coefficient & SE & $p$\\
+\midrule
+Heads-up & Intercept & 2.700 & 0.197 & 0.000\\
+ & Context\_commuting & $-0.432$ & 0.214 & 0.048\\
+ & Context\_searching & $-0.215$ & 0.203 & 0.292\\
+ & Type\_call & 0.710 & 0.214 & 0.002\\
+ & CallType\_flat & $-0.351$ & 0.191 & 0.071\\
+ & CallType\_mod & $-0.039$ & 0.216 & 0.858\\
+ & Distance\_z & 0.016 & 0.086 & 0.857\\
+ & Npenguins\_z & $-0.250$ & 0.135 & 0.069\\
+Vocal & Intercept & 0.505 & 0.363 & 0.169\\
+ & Context\_commuting & $-0.149$ & 0.236 & 0.530\\
+ & Context\_searching & 0.284 & 0.227 & 0.215\\
+ & Type\_call & 0.443 & 0.366 & 0.229\\
+ & CallType\_flat & $-0.088$ & 0.198 & 0.657\\
+ & CallType\_mod & 0.285 & 0.238 & 0.236\\
+ & Distance\_z & 0.021 & 0.082 & 0.801\\
+ & Npenguins\_z & $-0.076$ & 0.114 & 0.506\\
+Approach & Intercept & 1.903 & \texttt{NA} & \texttt{NA}\\
+ & Context\_commuting & $-0.208$ & \texttt{NA} & \texttt{NA}\\
+ & Context\_searching & 0.047 & \texttt{NA} & \texttt{NA}\\
+ & Type\_call & 1.903 & \texttt{NA} & \texttt{NA}\\
+ & CallType\_flat & $-0.590$ & \texttt{NA} & \texttt{NA}\\
+ & CallType\_mod & $-0.285$ & \texttt{NA} & \texttt{NA}\\
+ & Distance\_z & $-0.008$ & \texttt{NA} & \texttt{NA}\\
+ & Npenguins\_z & 0.033 & \texttt{NA} & \texttt{NA}\\
+\bottomrule
+\end{tabular}
+\end{table}
+\source{q3}{intensity_coefficients.csv}
+
+\begin{table}[htbp]
+\centering\scriptsize
+\caption{Grouped five-fold errors for conditional positive-intensity models}\label{tab:q3-intensity-metrics}
+\begin{tabular}{lrrrr}
+\toprule
+Behavior & Log RMSE & Log MAE & Backtransformed RMSE & Backtransformed MAE\\
+\midrule
+Heads-up & $0.593\pm0.085$ & $0.484\pm0.079$ & $13.513\pm3.522$ & $10.470\pm2.899$\\
+Vocal & $0.772\pm0.130$ & $0.617\pm0.108$ & $3.052\pm1.459$ & $2.119\pm0.874$\\
+Approach & $0.680\pm0.280$ & $0.608\pm0.249$ & $31.720\pm25.222$ & $26.575\pm19.291$\\
+\bottomrule
+\end{tabular}
+\end{table}
+\source{q3}{intensity_model_metrics.csv}
+
+\Tab{tab:q3-representative-intensity}给出固定 \texttt{after}、$G=8$ 只和 $D=50,100,150\,\mathrm m$ 的条件强度点预测及 $95\%$ prediction interval。每个数值均条件于对应行为已响应；\texttt{NR} 表示按 $0.5$ 响应概率展示规则不报告，并不表示强度为零或没有听见声音。
+
+\begin{table}[htbp]
+\centering\scriptsize
+\setlength{\tabcolsep}{2pt}
+\caption{Representative conditional intensity predictions and 95\% prediction intervals}\label{tab:q3-representative-intensity}
+\begin{tabular}{llrrr}
+\toprule
+Call type & Distance (m) & Heads-up duration (s) & Vocal calls & Approach duration (s)\\
+\midrule
+flat & 50 & 22.64 [6.56,78.17] & 2.38 [0.50,11.28] & 24.83 [8.13,75.88]\\
+flat & 100 & 23.05 [6.74,78.85] & 2.44 [0.52,11.45] & 24.60 [7.73,78.34]\\
+flat & 150 & 23.47 [6.71,82.09] & 2.50 [0.52,11.90] & 24.37 [6.90,86.03]\\
+mod & 50 & 30.93 [8.93,107.18] & 3.45 [0.72,16.50] & 33.70 [10.67,106.43]\\
+mod & 100 & 31.49 [9.08,109.19] & 3.54 [0.74,16.94] & 33.38 [10.54,105.78]\\
+mod & 150 & 32.05 [8.95,114.74] & 3.62 [0.74,17.80] & 33.07 [9.75,112.24]\\
+tv & 50 & 32.15 [9.24,111.92] & 2.60 [0.55,12.39] & 44.81 [14.68,136.84]\\
+tv & 100 & 32.73 [9.59,111.74] & 2.66 [0.56,12.55] & 44.40 [14.91,132.18]\\
+tv & 150 & 33.32 [9.64,115.16] & 2.73 [0.57,13.00] & 43.98 [14.13,136.94]\\
+control & 50 & 15.81 [4.56,54.80] & 1.67 [0.32,8.79] & \texttt{NA}\\
+control & 100 & 16.10 [4.71,55.04] & 1.71 [0.33,8.92] & \texttt{NA}\\
+control & 150 & 16.39 [4.71,57.05] & 1.75 [0.33,9.24] & \texttt{NA}\\
+\bottomrule
+\end{tabular}
+\end{table}
+\source{q3}{representative_intensity_predictions.csv}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth,height=.68\textheight,keepaspectratio]{../../q3/figures/latency_distance.png}
+\caption{Predicted onset latency by behavior and distance, with points omitted when latency is not reportable}\label{fig:q3-latency-distance}
+\end{figure}
+
+发声概率随距离上升的点估计与总体响应概率随距离下降并不矛盾：两者对应不同结局，且发声发生与发生后的延迟也由两个模型分别描述。发声发生模型的距离 OR 为 $1.178$，Bootstrap 区间 $[0.892,1.583]$；正发声延迟模型的距离项估计为 $0.145$（对数延迟每距离标准差），对于 $H_0:\gamma_{V,D}=0$ 对 $H_1:\gamma_{V,D}\ne 0$，系数除以标准误的统计量为 $t=1.641$、$p=0.105$。发声延迟曲线显示的是已拟合的方向，不能断言远处回放提高发声概率或延后起始时间。\source{q3}{behavior_logistic_coefficients.csv}\source{q3}{latency_coefficients.csv}
+\FloatBarrier
+
+\section{Section Summary \& Handoff}
+
+证据最强的是实验内的回放对比：仅对自然叫声响应的配对多于仅对照响应的配对。自然叫声也呈现更丰富的观测行为组合，但稀有状态的多项模型估计、自然三类间的概率排序，以及两部分模型中正起始延迟的距离趋势都不应作同等强度的推断。行为结局以回放记录为单位，汇聚模型未拟合实验随机效应，也未提供独立海况验证。需要区分观测距离域 $5$--$200\,\mathrm m$、代表性预测的 $50$、$100$、$150\,\mathrm m$，以及未由本问观测支持的外推。
+
+向第四问移交固定 \texttt{after}、$G=8$、$D=50,100,150\,\mathrm m$ 的八状态 \texttt{state\_anchors.csv}，第四问以 $B_{\mathrm{joint}}=r(1-P_{000})$ 作为主行为分量；\texttt{representative\_predictions.csv} 的总体响应锚点只作为 $B_{\mathrm{proxy}}$ 参照，不代替联合组合概率。八状态锚点是条件模型预测，不是沿距离连续观测的个体响应比例；由其解释个体数量仍需第四问的 $gB_{\mathrm{joint}}$ 情景假设。
+
+\begin{registryframe}
+\begin{verbatim}
+## Section Symbol & Output Registry
+D [m], G [birds]; Y, R_H, R_V, R_A [0/1]
+L_j [s]: onset latency; p, q_j, pi_k [unitless]
+Rate bootstrap: filtered subset expIDs, 10000 draws
+Coefficient bootstrap: full paired expIDs, 1000 draws
+Both: seed 2026; percentile CI; source-table units
+Outputs: state anchors, intensity, latency intervals
+State 110: flat probability rises versus tv; no significance
+\end{verbatim}
+\end{registryframe}
