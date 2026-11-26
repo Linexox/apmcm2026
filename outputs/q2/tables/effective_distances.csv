@@ -1,0 +1,10 @@
+scenario,call_type,threshold_level,theta,distance_m,model
+critic,flat,potential,0.5,54.80207758628241,log_linear
+critic,flat,general,0.6,28.30954768955278,log_linear
+critic,flat,reliable,0.7,14.624089554365193,log_linear
+critic,mod,potential,0.5,119.73624109477403,log_linear
+critic,mod,general,0.6,51.18152073346704,log_linear
+critic,mod,reliable,0.7,21.87765408901455,log_linear
+critic,tv,potential,0.5,141.79279266243333,log_linear
+critic,tv,general,0.6,45.343987112323425,log_linear
+critic,tv,reliable,0.7,14.500576006972803,log_linear

@@ -1,0 +1,7 @@
+metric,value
+in_sample_accuracy,0.802158273381295
+in_sample_auc,0.8442265795206971
+auc_mean,0.8320547665706599
+auc_std,0.031287305865884504
+balanced_accuracy_mean,0.78013401276189
+balanced_accuracy_std,0.025256440812020282

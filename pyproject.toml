@@ -1,0 +1,27 @@
+[project]
+name = "apmcm2026"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "linexox", email = "linexox7@gmail.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "numpy>=2.2,<3",
+    "scipy>=1.15,<2",
+    "scikit-learn>=1.6,<2",
+    "matplotlib>=3.10,<4",
+]
+
+[project.scripts]
+apmcm2026 = "apmcm2026:main"
+
+[build-system]
+requires = ["uv_build>=0.12.2,<0.13.0"]
+build-backend = "uv_build"
+
+[[tool.uv.index]]
+name = "tuna"
+url = "https://pypi.tuna.tsinghua.edu.cn/simple"
+default = true

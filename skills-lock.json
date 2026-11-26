@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "ralph-wiggum": {
+      "source": "fstandhartinger/ralph-wiggum",
+      "commit": "3f15f0fb83b8c2e0ac8d11abdae0e83ab8204981",
+      "sourceType": "github",
+      "skillPath": "skills/ralph-wiggum/SKILL.md",
+      "computedHash": "2a6efb42a4e724a252c07b29715a8935c5aefc8daf6161b6b6799d22024cd407"
+    }
+  }
+}

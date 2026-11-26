@@ -1,0 +1,13 @@
+# 实验与实现账本
+
+| 轮次 | 所属范围 | 改动假设 | 核心指标变化 | 决策 | 下一步方向 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | infra | 采用标准库 CSV 读取、不可变数据契约和传播矩阵长表转换，避免引入 pandas 依赖 | 9 个传播矩阵均通过校验，各输出 2100 条记录；声学 108 行、回放 278 行通过字段/类别校验 | 保留 | 由主控决定是否在上层模型中采用 `CsvTable` 或直接消费长表记录 |
+| 2 | Q1-baseline | 以 8 个原始声学特征比较随机森林、线性 SVM 与 LDA，5-fold Stratified K-Fold，固定种子 2026 | random_forest Macro-F1 0.8892，balanced accuracy 0.8863，ROC-AUC 0.9418；SVM 0.4289/0.4487/0.6056；LDA 0.3566/0.3807/0.5968 | 保留随机森林作为 Q1 分类基线 | 补充非参数检验、PCA 与传播/回放摘要 |
+| 3 | Q1-iteration | 将缺失值处理放入每个训练折的 SimpleImputer(strategy=median)，并保留 F02/PulseRate 结构性缺失计数 | 5 折指标可重复，随机森林仍为 Macro-F1 0.8892；flat-F02 全缺失 n=44 | 保留，避免全样本填补泄漏 | 生成混淆矩阵、跨折特征重要性与坐标数据 |
+| 4 | Q1-refinement | SVM 改用线性核，以便输出可解释系数排序，同时保留概率估计用于多分类 ROC-AUC | SVM Macro-F1 0.4289，系数排序可导出；ROC-AUC 0.6056 | 保留，记录其性能低于随机森林 | 运行完整输出与文件索引 |
+| 5 | Q1-validation | 对原始数据只读入口、compile、CSV 行数、图像坐标和可重复入口做最终检查 | Data01 108 行，Data02 278 行，传播有效长表 17,550 行；outputs/q1 结构完整且 CSV 非空 | 保留当前交付，待主控抽检统计口径 | 主控确认 Bonferroni 校正口径与 SVM 线性核选择 |
+| 6 | Q2-baseline+iteration+refinement+validation | 以 4 m 为首个实际观测基准，CRITIC 综合三类相关性并与等权对照，比较渐近指数/幂律/对数线性，重复记录 Bootstrap 1000 次 | 17,550 条长表；CRITIC 权重 0.2752/0.2636/0.4612；三类 AICc 均选择 log-linear；potential 距离 flat/mod/tv=54.8/119.7/141.8 m；reliable=14.6/21.9/14.5 m；Bootstrap 失败数 0 | 保留；Q2 交付通过最小验证 | 记录 bundled runtime 命令和系统依赖缺失阻塞，继续由主控抽检输出 |
+| 7 | Q3-baseline+iteration+validation | 满秩嵌套编码(Type_call + CallType_flat/mod，tv 为自然叫声内参考)避免 Type/CallType 完全共线；比较 call/control 响应率，建总体响应 logistic、8 状态 multinomial、两部分延迟模型(响应 logistic + log 延迟 OLS，NA 与 0 延迟不参与对数回归)；CV 用 GroupKFold 按 expID 保持配对同折，移除 sklearn 1.9.1 已废弃的 multi_class 参数 | call 响应率 0.647 vs control 0.129（McNemar p=7.7e-20，Fisher OR=12.35）；总体 logistic 5 折 GroupKFold ROC-AUC=0.832±0.031，Type_call OR=12.72；multinomial 样本内 acc=0.680、log-loss=0.962；Approach 阳性仅 23 例 | 保留；Q3 交付通过最小验证 | 主控抽检口径，Q4 整合保真度与响应组合 |
+| 8 | Q4-baseline+iteration+validation | 以 Q2 CRITIC 保真度曲线、Q3 代表性总体响应预测和 Context 效应构造 `[0,1]` 分量的加权几何平均；将 F-only/I-only 双门槛分离并执行响应比例、识别阈值、全距离噪声和权重敏感性 | 典型 `g=8, after, r=1, theta_F=0.5, I*=0.5` 下综合半径 flat/mod/tv=54.8/119.7/141.8 m，预期响应数=5.26/5.17/5.08；阈值 0.6/0.7 排名 mod>tv>flat、mod>flat>tv；噪声下降 20% 排名 mod>tv>flat；Q4 契约探针与管线退出码 0 | 保留；F-only 门槛控制典型最终半径，I-only 半径单独保留用于权重敏感性 | 运行 compileall、CSV 可读性/关键行数和 raw 只读核验，追加 Q4 实验日志与交接单 |
+| 7 | Q3-baseline+iteration+refinement+validation | 以 expID 配对结构做 cluster bootstrap、GroupKFold 和 multinomial/两部分延迟模型，固定种子 2026 | call/control ResponseYesNo=0.6475/0.1295；总体 GroupKFold ROC-AUC=0.8321±0.0313；8 状态 multinomial accuracy=0.680；正延迟 n=59/81/23 | 保留，Q3 交付完成 | 论文可按 Context=after 代表性表解读，Approach 稀疏性与全仓 q4 语法错误留在边界说明 |

@@ -1,0 +1,10 @@
+metric_1,metric_2,pearson_r
+spectrogram,spectrogram,1.0
+spectrogram,amplitude_spectrum,0.9699988250448224
+spectrogram,amplitude_envelope,0.8336512830983693
+amplitude_spectrum,spectrogram,0.9699988250448224
+amplitude_spectrum,amplitude_spectrum,1.0
+amplitude_spectrum,amplitude_envelope,0.84561193669148
+amplitude_envelope,spectrogram,0.8336512830983693
+amplitude_envelope,amplitude_spectrum,0.84561193669148
+amplitude_envelope,amplitude_envelope,1.0

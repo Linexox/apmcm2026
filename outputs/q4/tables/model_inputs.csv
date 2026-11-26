@@ -1,0 +1,4 @@
+call_type,fidelity_model,fidelity_a_at_4m,fidelity_b,response_model,response_logit_intercept,response_logit_distance_slope,q3_anchor_distances_m,q3_distance_domain_m,q2_distance_domain_m
+flat,log_linear,0.8962632692648418,0.15139381087744533,logit-linear fit to Q3 representative predictions,0.8099144721437744,-0.00290388774943404,50;100;150,5.0;200.0,4;256
+mod,log_linear,0.8999230292129508,0.11765913078112811,logit-linear fit to Q3 representative predictions,0.9510433724801726,-0.002903887749434043,50;100;150,5.0;200.0,4;256
+tv,log_linear,0.8129643193991041,0.08771243466821532,logit-linear fit to Q3 representative predictions,0.967269513790247,-0.0029038877494340478,50;100;150,5.0;200.0,4;256

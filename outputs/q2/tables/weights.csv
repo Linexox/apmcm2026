@@ -1,0 +1,7 @@
+scenario,metric,weight,method
+equal,spectrogram,0.3333333333333333,equal_weight
+equal,amplitude_spectrum,0.3333333333333333,equal_weight
+equal,amplitude_envelope,0.3333333333333333,equal_weight
+critic,spectrogram,0.27518696348625477,CRITIC_minmax
+critic,amplitude_spectrum,0.26360912798482034,CRITIC_minmax
+critic,amplitude_envelope,0.4612039085289249,CRITIC_minmax

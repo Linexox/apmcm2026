@@ -1,0 +1,7 @@
+behavior,component,metric,mean,std,cv_scheme
+HeadsUp,response_probability,auc,0.7447959742884903,0.047753882180735785,5-fold GroupKFold by expID
+HeadsUp,response_probability,balanced_accuracy,0.624291855952871,0.0487680755778632,5-fold GroupKFold by expID
+Vocal,response_probability,auc,0.8879231946292061,0.039971140389788294,5-fold GroupKFold by expID
+Vocal,response_probability,balanced_accuracy,0.7749350945751875,0.050364651608375145,5-fold GroupKFold by expID
+Approach,response_probability,auc,0.7942884615384616,0.09899277512337565,5-fold GroupKFold by expID
+Approach,response_probability,balanced_accuracy,0.5,0.0,5-fold GroupKFold by expID

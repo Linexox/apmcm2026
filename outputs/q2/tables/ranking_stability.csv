@@ -1,0 +1,10 @@
+threshold_level,call_type,rank1_fraction,rank2_fraction,rank3_fraction
+potential,flat,0.0,0.0,1.0
+potential,mod,0.0,1.0,0.0
+potential,tv,1.0,0.0,0.0
+general,flat,0.0,0.0,1.0
+general,mod,0.875,0.125,0.0
+general,tv,0.125,0.875,0.0
+reliable,flat,0.0,0.5,0.5
+reliable,mod,1.0,0.0,0.0
+reliable,tv,0.0,0.5,0.5

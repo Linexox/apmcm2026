@@ -1,0 +1,9 @@
+test,metric,value
+mcnemar_call_vs_control,discordant_call_yes_control_no,74
+mcnemar_call_vs_control,discordant_call_no_control_yes,2
+mcnemar_call_vs_control,exact_p_value,7.747704489416678e-20
+fisher_call_vs_control,odds_ratio,12.346938775510203
+fisher_call_vs_control,p_value,1.9192951034665862e-19
+chi2_calltype,chi2,79.32460620118243
+chi2_calltype,dof,3
+chi2_calltype,p_value,4.284494517956998e-17

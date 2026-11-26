@@ -1,0 +1,4 @@
+dataset,n_rows,n_columns,detail
+Data01 acoustic calls,108,11,"classes={'tv': 24, 'flat': 44, 'mod': 40}"
+Data02 playback,278,38,summary_rows=4
+Data03-11 propagation,17550,5,9 call-type/metric matrices in long form

@@ -1,0 +1,7 @@
+behavior,response_value,n,latency_missing_n,latency_zero_n,latency_positive_n
+HeadsUp,0,210,210,0,0
+HeadsUp,1,68,0,9,59
+Vocal,0,197,193,0,4
+Vocal,1,81,0,0,81
+Approach,0,255,250,0,5
+Approach,1,23,0,0,23

@@ -1,0 +1,10 @@
+file,call_type,metric,n_rows,n_long,distance_values,min_correlation,max_correlation,duplicate_structure
+Data03_correlation1m_flat_call_spectrogram.csv,flat,spectrogram,300,2100,"4,8,16,32,64,128,256",0.051,0.989,4m=300;8m=300;16m=300;32m=290;64m=250;128m=230;256m=290
+Data04_correlation1m_modulated_call_spectrogram.csv,mod,spectrogram,300,2100,"4,8,16,32,64,128,256",0.126,0.973,4m=300;8m=300;16m=300;32m=300;64m=300;128m=230;256m=300
+Data05_correlation1m_twovoice_call_spectrogram.csv,tv,spectrogram,300,2100,"4,8,16,32,64,128,256",0.215,0.954,4m=300;8m=300;16m=300;32m=270;64m=290;128m=190;256m=210
+Data06_correlation1m_flat_call_amplitude_spectrum.csv,flat,amplitude_spectrum,300,2100,"4,8,16,32,64,128,256",0.059,0.995,4m=300;8m=300;16m=300;32m=290;64m=250;128m=230;256m=290
+Data07_correlation1m_modulated_call_amplitude_spectrum.csv,mod,amplitude_spectrum,300,2100,"4,8,16,32,64,128,256",0.137,0.982,4m=300;8m=300;16m=300;32m=300;64m=300;128m=230;256m=300
+Data08_correlation1m_twovoice_call_amplitude_spectrum.csv,tv,amplitude_spectrum,300,2100,"4,8,16,32,64,128,256",0.248,0.957,4m=300;8m=300;16m=300;32m=270;64m=290;128m=190;256m=210
+Data09_correlation1m_flat_call_envelope.csv,flat,amplitude_envelope,300,2100,"4,8,16,32,64,128,256",0.09,0.946,4m=300;8m=300;16m=300;32m=290;64m=250;128m=230;256m=290
+Data10_correlation1m_modulated_call_envelope.csv,mod,amplitude_envelope,300,2100,"4,8,16,32,64,128,256",0.099,0.908,4m=300;8m=300;16m=300;32m=300;64m=300;128m=230;256m=300
+Data11_correlation1m_twovoice_call_envelope.csv,tv,amplitude_envelope,300,2100,"4,8,16,32,64,128,256",0.083,0.855,4m=300;8m=300;16m=300;32m=270;64m=290;128m=190;256m=210

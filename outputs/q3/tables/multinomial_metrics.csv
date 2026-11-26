@@ -1,0 +1,5 @@
+metric,value
+in_sample_accuracy,0.6798561151079137
+in_sample_log_loss,0.961828866502233
+n_classes,8
+n_rows,278
